@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, dayLabel, timeIn, dateIn, type StaffLite } from "@/lib/client";
 import { addDays, formatHours, minutesBetween } from "@/lib/time";
 import { NOVA_SCOTIA } from "@/lib/rules";
+import ManagerBar from "../ManagerBar";
 
 type Shift = { id: string; staffId: string; role: string; startAt: string; endAt: string; note: string | null };
 type Week = { weekStart: string; days: string[]; shifts: Shift[] };
@@ -16,6 +17,7 @@ export default function SchedulePage() {
   const [week, setWeek] = useState<Week | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [isManager, setIsManager] = useState(false);
 
   const load = useCallback(async (date: string | null) => {
     const q = date ? `?week=${date}` : "";
@@ -45,8 +47,13 @@ export default function SchedulePage() {
   }
 
   async function remove(id: string) {
-    await api(`/api/shifts/${id}`, { method: "DELETE" });
-    await load(anchor);
+    try {
+      await api(`/api/shifts/${id}`, { method: "DELETE" });
+      setError(null);
+      await load(anchor);
+    } catch (e) {
+      setError((e as Error).message);
+    }
   }
 
   if (!week) return <p className="muted">Loading schedule...</p>;
@@ -61,9 +68,10 @@ export default function SchedulePage() {
     <>
       <h1>Schedule</h1>
       <p className="sub">
-        Week of {dayLabel(week.weekStart)}. Hover a day and press + to add a shift. Anyone scheduled past 48 hours is
+        Week of {dayLabel(week.weekStart)}. Managers: hover a day and press + to add a shift. Anyone scheduled past 48 hours is
         highlighted, because overtime starts there in Nova Scotia.
       </p>
+      <ManagerBar onChange={(m) => setIsManager(!!m)} />
       <div className="row" style={{ marginBottom: 14 }}>
         <button className="btn ghost" onClick={() => setAnchor(addDays(week.weekStart, -7))}>
           Previous week
@@ -74,9 +82,11 @@ export default function SchedulePage() {
         <button className="btn ghost" onClick={() => setAnchor(addDays(week.weekStart, 7))}>
           Next week
         </button>
-        <a className="btn ghost" href={`/api/payroll?week=${week.weekStart}&format=csv`} download>
-          Payroll CSV (hours worked)
-        </a>
+        {isManager && (
+          <a className="btn ghost" href={`/api/payroll?week=${week.weekStart}&format=csv`} download>
+            Payroll CSV (hours worked)
+          </a>
+        )}
       </div>
       {error && <div className="banner bad">{error}</div>}
 
@@ -131,18 +141,22 @@ export default function SchedulePage() {
                         <span>
                           {timeIn(sh.startAt, tz)} to {timeIn(sh.endAt, tz)}
                         </span>
-                        <button aria-label="Remove shift" onClick={() => remove(sh.id)}>
-                          ×
-                        </button>
+                        {isManager && (
+                          <button aria-label="Remove shift" onClick={() => remove(sh.id)}>
+                            ×
+                          </button>
+                        )}
                       </div>
                     ))}
-                    <button
-                      className="add"
-                      aria-label={`Add shift for ${s.name} on ${dayLabel(d)}`}
-                      onClick={() => setDraft({ staffId: s.id, date: d, start: "17:00", end: "23:00" })}
-                    >
-                      +
-                    </button>
+                    {isManager && (
+                      <button
+                        className="add"
+                        aria-label={`Add shift for ${s.name} on ${dayLabel(d)}`}
+                        onClick={() => setDraft({ staffId: s.id, date: d, start: "17:00", end: "23:00" })}
+                      >
+                        +
+                      </button>
+                    )}
                   </div>
                 ))}
                 <div className={`total ${total > NOVA_SCOTIA.overtimeAfterMinutes ? "over" : ""}`}>

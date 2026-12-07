@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
 import { payrollCsv, payrollWeek } from "@/lib/payroll";
-import { bad, currentVenue, todayIn } from "@/lib/server";
+import { bad, currentVenue, needManager, todayIn } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/payroll?week=YYYY-MM-DD           -> JSON for the week containing that date
 // GET /api/payroll?week=YYYY-MM-DD&format=csv -> spreadsheet download
-// Before pilot bars: this must sit behind manager sign-in (it shows everyone's pay).
+// Managers only: it shows everyone's pay.
 export function GET(req: Request) {
+  const denied = needManager(req);
+  if (denied) return denied;
   const { db, venue } = currentVenue();
   const url = new URL(req.url);
   const week = url.searchParams.get("week") ?? todayIn(venue.timezone);

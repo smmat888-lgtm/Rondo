@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api, dayLabel } from "@/lib/client";
 import { splitTips } from "@/lib/tips";
 import { addDays, formatHours, formatMoney } from "@/lib/time";
+import ManagerBar from "../ManagerBar";
 
 type TipDay = {
   date: string;
@@ -48,6 +49,7 @@ export default function TipsPage() {
         Enter the night&apos;s tip pool. Rondo splits it by hours each tip-eligible person worked, to the cent. Managers
         are left out of the pool.
       </p>
+      <ManagerBar />
       <div className="row" style={{ marginBottom: 14 }}>
         <button className="btn ghost" onClick={() => setDate(addDays(date, -1))}>
           Previous day

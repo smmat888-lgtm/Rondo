@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { DEMO_VENUE, openDb, seedDemo, type DB } from "./db";
 import { seedDemoActivity } from "./demo";
 import { getVenue } from "./repo";
+import { managerFor } from "./managerAuth";
 
 const g = globalThis as unknown as { rondoDb?: DB };
 
@@ -36,4 +37,12 @@ export async function body<T>(req: Request): Promise<T | null> {
 
 export function todayIn(tz: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
+}
+
+// For routes only a manager may use (schedule changes, tip pools, payroll).
+// Returns a 401 response to send back, or null when a manager is signed in.
+export function needManager(req: Request): NextResponse | null {
+  const { db, venue } = currentVenue();
+  if (managerFor(db, venue.id, req)) return null;
+  return NextResponse.json({ error: "Manager sign-in needed", needManager: true }, { status: 401 });
 }

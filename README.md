@@ -16,6 +16,8 @@ replacement) comes later.
 
 The demo bar comes with sample staff and two weeks of shifts and punches. **Every demo PIN is `1234`.**
 
+**Manager sign-in:** changing the schedule, saving a tip pool and downloading payroll need a manager. Sign in on the Schedule or Tips page with a staff member whose role is Manager (demo: Ava Chen, PIN 1234). Anyone can still view the schedule and tips, and the time clock needs no manager. The session lasts 12 hours. Five wrong PINs lock that manager out for 15 minutes. On a real server, set `RONDO_SECRET` to a long random string. Without it, everyone is signed out whenever the server restarts.
+
 ## Run it on your computer
 
 You need [Node.js](https://nodejs.org) 22.13 or newer (free).
@@ -23,7 +25,7 @@ You need [Node.js](https://nodejs.org) 22.13 or newer (free).
 ```bash
 npm install
 npm run dev        # open http://localhost:3000
-npm test           # 31 tests: pay rules, tips, punches, offline queue, payroll export
+npm test           # 36 tests: pay rules, tips, punches, offline queue, payroll export, manager sign-in
 ```
 
 Data is stored in `data/rondo.db` (a single SQLite file). Delete that file to
@@ -45,6 +47,7 @@ src/lib/hours.ts         Punches -> work sessions, break checks, flags
 src/lib/pay.ts           Weekly pay estimate: regular, overtime, call-in top-up, warnings
 src/lib/tips.ts          Tip pool split by hours, exact to the cent
 src/lib/payroll.ts       Weekly payroll rows and CSV export
+src/lib/managerAuth.ts   Manager sign-in: signed 12-hour cookie, PIN lockout
 public/sw.js             Service worker: the clock page opens offline
 scripts/offline-clock-check.mjs  Browser check: open, punch and sync with no connection
 src/lib/receipt.ts       Punch receipt codes (same result on device and server)
@@ -60,9 +63,8 @@ tests/                   Automated tests
 
 Manager and staff accounts (right now one demo venue, no sign-in), shift
 swaps and availability, notifications, a service worker so the clock page
-itself loads with no connection, French. The payroll CSV and the schedule have
-no manager sign-in yet: add one before a real bar uses Rondo, because the
-export shows everyone's pay. See the technical
+itself loads with no connection, French. Separate manager accounts with their own passwords
+(today managers use their 4-digit clock PIN). See the technical
 spec PDF for the order.
 
 ## Important
