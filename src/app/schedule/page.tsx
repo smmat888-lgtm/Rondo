@@ -61,6 +61,21 @@ export default function SchedulePage() {
       .catch(() => setReview(null));
   }, [isManager, week, reviewTick]);
 
+  async function copyLastWeek() {
+    if (!week) return;
+    try {
+      const r = await api<{ copied: number; skipped: number }>("/api/shifts/copy", {
+        method: "POST",
+        body: JSON.stringify({ from: addDays(week.weekStart, -7), to: week.weekStart }),
+      });
+      setNotice(t("tools.copied", r));
+      setError(null);
+      await load(anchor);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   async function decide(id: string, approve: boolean) {
     try {
       await api(`/api/swaps/${id}`, { method: "POST", body: JSON.stringify({ approve }) });
@@ -124,6 +139,7 @@ export default function SchedulePage() {
   return (
     <>
       <h1>{t("schedule.title")}</h1>
+      <p className="print-only">{t("me.weekOf", { day: dayLabel(week.weekStart, lang) })}</p>
       <p className="sub">
         {t("schedule.lead", {
           day: dayLabel(week.weekStart, lang),
@@ -142,6 +158,14 @@ export default function SchedulePage() {
         <button className="btn ghost" onClick={() => setAnchor(addDays(week.weekStart, 7))}>
           {t("common.nextWeek")}
         </button>
+        <button className="btn ghost no-print" onClick={() => window.print()}>
+          {t("tools.print")}
+        </button>
+        {isManager && (
+          <button className="btn ghost" onClick={copyLastWeek}>
+            {t("tools.copy")}
+          </button>
+        )}
         {isManager && (
           <a className="btn ghost" href={`/api/payroll?week=${week.weekStart}&format=csv`} download>
             {t("schedule.payroll")}

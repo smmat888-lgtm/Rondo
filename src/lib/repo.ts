@@ -108,6 +108,51 @@ export function createShift(
   return shift;
 }
 
+// Copies every shift from one week into another (same people, same days, same
+// local times, so it stays right across a daylight-saving change). A shift is
+// skipped when that person already has an overlapping shift in the new week,
+// so copying twice never doubles anything.
+export function copyWeek(db: DB, venue: Venue, fromWeekStart: string, toWeekStart: string): { copied: number; skipped: number } {
+  const from = weekRange(venue, fromWeekStart);
+  const to = weekRange(venue, toWeekStart);
+  if (from.start === to.start) throw new Error("Pick a different week to copy into");
+  const shift = (Date.parse(`${to.start}T12:00:00Z`) - Date.parse(`${from.start}T12:00:00Z`)) / 86400000;
+  let copied = 0;
+  let skipped = 0;
+  db.exec("BEGIN");
+  try {
+    for (const sh of listShifts(db, venue.id, from.fromUtc, from.toUtc)) {
+      const a = localParts(sh.startAt, venue.timezone);
+      const b = localParts(sh.endAt, venue.timezone);
+      const date = addDays(a.date, shift);
+      const startAt = zonedToUtc(date, a.time, venue.timezone);
+      const endAt = zonedToUtc(addDays(b.date, shift), b.time, venue.timezone);
+      const clash = db
+        .prepare("SELECT 1 FROM shifts WHERE venue_id = ? AND staff_id = ? AND start_at < ? AND end_at > ?")
+        .get(venue.id, sh.staffId, endAt, startAt);
+      if (clash || !listStaff(db, venue.id).some((x) => x.id === sh.staffId)) {
+        skipped++;
+        continue;
+      }
+      db.prepare("INSERT INTO shifts (id, venue_id, staff_id, role, start_at, end_at, note) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+        randomUUID(),
+        venue.id,
+        sh.staffId,
+        sh.role,
+        startAt,
+        endAt,
+        sh.note,
+      );
+      copied++;
+    }
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+  return { copied, skipped };
+}
+
 export function deleteShift(db: DB, venueId: string, shiftId: string): boolean {
   // Any swap on the shift ends with it.
   db.prepare("UPDATE swaps SET status = 'cancelled' WHERE shift_id = ? AND status IN ('open','taken')").run(shiftId);
