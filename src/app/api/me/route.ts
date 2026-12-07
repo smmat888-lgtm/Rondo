@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { checkPin, myWeek } from "@/lib/repo";
+import { checkPin, getAvailability, myWeek } from "@/lib/repo";
 import { rulesFor } from "@/lib/rules";
+import { activeSwaps } from "@/lib/swaps";
 import { lockedMessage, lockedMinutes, recordPinResult } from "@/lib/pinGuard";
 import { bad, body, currentVenue, todayIn } from "@/lib/server";
 
@@ -17,6 +18,8 @@ export async function POST(req: Request) {
   return NextResponse.json({
     timezone: venue.timezone,
     overtimeAfterHours: rulesFor(venue.province).overtimeAfterMinutes / 60,
+    availability: getAvailability(db, input.staffId),
+    swaps: activeSwaps(db, venue.id),
     ...myWeek(db, venue, input.staffId, input.week ?? todayIn(venue.timezone)),
   });
 }

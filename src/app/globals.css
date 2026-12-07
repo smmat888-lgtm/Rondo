@@ -93,3 +93,18 @@ th { color: var(--muted); font-weight: 500; font-size: 13px; }
 .status { display: flex; gap: 10px; align-items: center; font-size: 13px; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); display: inline-block; }
 .dot.off { background: var(--bad); }
+
+/* Only on paper */
+.print-only { display: none; }
+
+/* Printing the schedule to post in the back: light page, no buttons or menus, whole week on one sheet. */
+@media print {
+  @page { size: landscape; margin: 10mm; }
+  body { background: #fff !important; color: #000 !important; }
+  header, nav, .nav, button, .btn, form, .banner, .card, .status, .sub, .no-print { display: none !important; }
+  .grid-wrap { overflow: visible; border-color: #999; }
+  .grid { min-width: 0; grid-template-columns: 120px repeat(7, 1fr) 60px; }
+  .grid > div { border-color: #999; min-height: 40px; padding: 4px; color: #000; background: #fff !important; }
+  .chip, .tag { background: #fff !important; color: #000 !important; border: 1px solid #999; }
+  .print-only { display: block; color: #000; }
+}

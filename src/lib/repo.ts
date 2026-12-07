@@ -1,6 +1,7 @@
 // All reads and writes the screens need, in one place.
 
 import { randomUUID } from "node:crypto";
+import type { DayAvailability } from "./availability";
 import { hashPin, type DB } from "./db";
 import { buildSessions, clockState, type Punch, type PunchType, type Session } from "./hours";
 import { weekPay, type WeekPay } from "./pay";
@@ -107,8 +108,86 @@ export function createShift(
   return shift;
 }
 
+// Copies every shift from one week into another (same people, same days, same
+// local times, so it stays right across a daylight-saving change). A shift is
+// skipped when that person already has an overlapping shift in the new week,
+// so copying twice never doubles anything.
+export function copyWeek(db: DB, venue: Venue, fromWeekStart: string, toWeekStart: string): { copied: number; skipped: number } {
+  const from = weekRange(venue, fromWeekStart);
+  const to = weekRange(venue, toWeekStart);
+  if (from.start === to.start) throw new Error("Pick a different week to copy into");
+  const shift = (Date.parse(`${to.start}T12:00:00Z`) - Date.parse(`${from.start}T12:00:00Z`)) / 86400000;
+  let copied = 0;
+  let skipped = 0;
+  db.exec("BEGIN");
+  try {
+    for (const sh of listShifts(db, venue.id, from.fromUtc, from.toUtc)) {
+      const a = localParts(sh.startAt, venue.timezone);
+      const b = localParts(sh.endAt, venue.timezone);
+      const date = addDays(a.date, shift);
+      const startAt = zonedToUtc(date, a.time, venue.timezone);
+      const endAt = zonedToUtc(addDays(b.date, shift), b.time, venue.timezone);
+      const clash = db
+        .prepare("SELECT 1 FROM shifts WHERE venue_id = ? AND staff_id = ? AND start_at < ? AND end_at > ?")
+        .get(venue.id, sh.staffId, endAt, startAt);
+      if (clash || !listStaff(db, venue.id).some((x) => x.id === sh.staffId)) {
+        skipped++;
+        continue;
+      }
+      db.prepare("INSERT INTO shifts (id, venue_id, staff_id, role, start_at, end_at, note) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+        randomUUID(),
+        venue.id,
+        sh.staffId,
+        sh.role,
+        startAt,
+        endAt,
+        sh.note,
+      );
+      copied++;
+    }
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+  return { copied, skipped };
+}
+
 export function deleteShift(db: DB, venueId: string, shiftId: string): boolean {
+  // Any swap on the shift ends with it.
+  db.prepare("UPDATE swaps SET status = 'cancelled' WHERE shift_id = ? AND status IN ('open','taken')").run(shiftId);
   return Number(db.prepare("DELETE FROM shifts WHERE id = ? AND venue_id = ?").run(shiftId, venueId).changes) > 0;
+}
+
+// ---------- Weekly availability ----------
+// Each person says, per weekday, whether they can work: any time, not at all,
+// or only between two times (e.g. Fridays from 17:00). Days with no row mean
+// "any time". The schedule shows it and warns before booking outside it.
+
+
+export function getAvailability(db: DB, staffId: string): DayAvailability[] {
+  const rows = db.prepare("SELECT * FROM availability WHERE staff_id = ?").all(staffId) as Row[];
+  const byDay = new Map(rows.map((r) => [Number(r.weekday), r]));
+  return [0, 1, 2, 3, 4, 5, 6].map((d) => {
+    const r = byDay.get(d);
+    return r
+      ? { weekday: d, available: Number(r.available) === 1, from: r.from_time == null ? null : str(r.from_time), to: r.to_time == null ? null : str(r.to_time) }
+      : { weekday: d, available: true, from: null, to: null };
+  });
+}
+
+export function setAvailability(db: DB, venueId: string, staffId: string, days: DayAvailability[]) {
+  if (!listStaff(db, venueId).some((s) => s.id === staffId)) throw new Error("Unknown staff member");
+  const time = /^\d{2}:\d{2}$/;
+  for (const d of days) {
+    if (!Number.isInteger(d.weekday) || d.weekday < 0 || d.weekday > 6) throw new Error("Weekday must be 0 (Sunday) to 6");
+    if ((d.from && !time.test(d.from)) || (d.to && !time.test(d.to))) throw new Error("Times must be HH:MM");
+  }
+  const put = db.prepare(
+    `INSERT INTO availability (staff_id, weekday, available, from_time, to_time) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (staff_id, weekday) DO UPDATE SET available = excluded.available, from_time = excluded.from_time, to_time = excluded.to_time`,
+  );
+  for (const d of days) put.run(staffId, d.weekday, d.available ? 1 : 0, d.available ? d.from || null : null, d.available ? d.to || null : null);
 }
 
 // ---------- Days off ----------
