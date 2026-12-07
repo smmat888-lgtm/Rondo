@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, timeIn, type StaffLite } from "@/lib/client";
-import { label, type PunchType } from "@/lib/hours";
+import { type PunchType } from "@/lib/hours";
+import { useLang } from "@/lib/i18n";
 import { PunchQueue, type QueuedPunch } from "@/lib/offlineQueue";
 import { receiptCode } from "@/lib/receipt";
 
@@ -34,6 +35,7 @@ async function sendPunch(p: QueuedPunch): Promise<"saved" | "rejected" | "failed
 }
 
 export default function ClockPage() {
+  const { t, punch: punchName, lang } = useLang();
   const [tz, setTz] = useState("America/Halifax");
   const [staff, setStaff] = useState<StaffLite[]>([]);
   const [step, setStep] = useState<Step>({ kind: "pick" });
@@ -51,9 +53,7 @@ export default function ClockPage() {
     const r = await queue.flush();
     setPending(r.remaining);
     if (r.rejected.length) {
-      setProblem(
-        `${r.rejected.length} punch(es) were refused by the server (usually a wrong PIN). Tell a manager so they can add the time by hand.`,
-      );
+      setProblem(`refused:${r.rejected.length}`);
     }
     return r;
   }, [queue]);
@@ -62,10 +62,19 @@ export default function ClockPage() {
     api<{ venue: { timezone: string }; staff: StaffLite[] }>("/api/staff")
       .then((r) => {
         setTz(r.venue.timezone);
-        setStaff(r.staff);
+        // Punches still waiting on this device aren't on the server yet (or the list came
+        // from the offline copy), so apply them on top: the right buttons show for each person.
+        const local = new Map<string, StaffLite["state"]>();
+        for (const q of queue?.pending() ?? []) local.set(q.staffId, AFTER[q.type]);
+        setStaff(r.staff.map((s) => (local.has(s.id) ? { ...s, state: local.get(s.id)! } : s)));
       })
       .catch(() => setOnline(false));
     setOnline(navigator.onLine);
+    // Lets this page open with no connection next time (public/sw.js). Production only:
+    // in `npm run dev` a cached page would hide code changes.
+    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
     setPending(queue?.pending().length ?? 0);
     flush();
     const up = () => {
@@ -91,7 +100,7 @@ export default function ClockPage() {
     queue.add(p);
     const r = await flush();
     if (r?.rejected.some((q) => q.id === p.id)) {
-      setProblem("That PIN didn't match. Try again.");
+      setProblem("wrongPin");
       setStep({ kind: "pin", staff: s, pin: "" });
       return;
     }
@@ -102,28 +111,32 @@ export default function ClockPage() {
 
   return (
     <>
-      <h1>Time clock</h1>
+      <h1>{t("clock.title")}</h1>
       <div className="status" style={{ marginBottom: 14 }}>
         <span className={`dot ${online ? "" : "off"}`} />
-        {online ? "Online" : "Offline: punches are saved on this device and sent when the connection is back"}
-        {pending > 0 && <span className="tag late">{pending} waiting to sync</span>}
+        {online ? t("clock.online") : t("clock.offline")}
+        {pending > 0 && <span className="tag late">{t("clock.waiting", { n: pending })}</span>}
       </div>
       {problem && (
         <div className="banner bad" onClick={() => setProblem(null)}>
-          {problem}
+          {problem === "wrongPin"
+            ? t("clock.wrongPin")
+            : problem.startsWith("refused:")
+              ? t("clock.refused", { n: problem.slice(8) })
+              : problem}
         </div>
       )}
 
       {step.kind === "pick" && (
         <>
-          <p className="sub">Tap your name.</p>
+          <p className="sub">{t("clock.tapName")}</p>
           <div className="staff-pick">
             {staff.map((s) => (
               <button key={s.id} onClick={() => setStep({ kind: "pin", staff: s, pin: "" })}>
                 {s.name}
                 <div style={{ marginTop: 6 }}>
                   <span className={`tag ${s.state}`}>
-                    {s.state === "on" ? "On the clock" : s.state === "break" ? "On break" : "Off"}
+                    {t(`state.${s.state}`)}
                   </span>
                 </div>
               </button>
@@ -140,6 +153,9 @@ export default function ClockPage() {
             pin.length === 4 ? setStep({ kind: "action", staff: step.staff, pin }) : setStep({ ...step, pin })
           }
           onCancel={() => setStep({ kind: "pick" })}
+          hi={t("clock.hi", { name: step.staff.name.split(" ")[0] })}
+          cancel={t("common.cancel")}
+          del={t("clock.delete")}
         />
       )}
 
@@ -147,17 +163,17 @@ export default function ClockPage() {
         <div className="card" style={{ maxWidth: 420 }}>
           <h2 style={{ marginTop: 0 }}>{step.staff.name}</h2>
           <div style={{ display: "grid", gap: 10 }}>
-            {NEXT[step.staff.state].map((t) => (
+            {NEXT[step.staff.state].map((pt) => (
               <button
-                key={t}
-                className={`btn big ${t === "out" ? "danger" : ""}`}
-                onClick={() => punch(step.staff, step.pin, t)}
+                key={pt}
+                className={`btn big ${pt === "out" ? "danger" : ""}`}
+                onClick={() => punch(step.staff, step.pin, pt)}
               >
-                {label(t)}
+                {punchName(pt)}
               </button>
             ))}
             <button className="btn ghost" onClick={() => setStep({ kind: "pick" })}>
-              Cancel
+              {t("common.cancel")}
             </button>
           </div>
         </div>
@@ -166,19 +182,21 @@ export default function ClockPage() {
       {step.kind === "done" && (
         <div className="card receipt">
           <div className="muted">
-            {label(step.punch.type)} for {step.staff.name} at {timeIn(step.punch.clientTime, tz)}
+            {t("clock.punchFor", {
+              punch: punchName(step.punch.type),
+              name: step.staff.name,
+              time: timeIn(step.punch.clientTime, tz, lang),
+            })}
           </div>
           <span className="code">{step.punch.receiptCode}</span>
           {step.synced ? (
-            <div className="banner ok">Saved. This is your punch receipt.</div>
+            <div className="banner ok">{t("clock.savedSynced")}</div>
           ) : (
-            <div className="banner">
-              Saved on this device. It will be sent automatically. Your time counts from when you tapped.
-            </div>
+            <div className="banner">{t("clock.savedLocal")}</div>
           )}
-          <p className="muted">You can see every punch and its receipt under My hours.</p>
+          <p className="muted">{t("clock.seeAll")}</p>
           <button className="btn" onClick={() => setStep({ kind: "pick" })}>
-            Done
+            {t("common.done")}
           </button>
         </div>
       )}
@@ -186,20 +204,28 @@ export default function ClockPage() {
   );
 }
 
-function PinPad(props: { name: string; pin: string; onChange: (pin: string) => void; onCancel: () => void }) {
+function PinPad(props: {
+  name: string;
+  pin: string;
+  onChange: (pin: string) => void;
+  onCancel: () => void;
+  hi: string;
+  cancel: string;
+  del: string;
+}) {
   const press = (k: string) => props.onChange(k === "<" ? props.pin.slice(0, -1) : (props.pin + k).slice(0, 4));
   return (
     <div className="card" style={{ maxWidth: 360 }}>
-      <h2 style={{ marginTop: 0 }}>Hi {props.name.split(" ")[0]}, enter your PIN</h2>
+      <h2 style={{ marginTop: 0 }}>{props.hi}</h2>
       <div className="dots">{"•".repeat(props.pin.length) || " "}</div>
       <div className="pinpad">
         {["1", "2", "3", "4", "5", "6", "7", "8", "9", "<", "0"].map((k) => (
-          <button key={k} onClick={() => press(k)} aria-label={k === "<" ? "Delete" : k}>
+          <button key={k} onClick={() => press(k)} aria-label={k === "<" ? props.del : k}>
             {k === "<" ? "⌫" : k}
           </button>
         ))}
         <button onClick={props.onCancel} style={{ fontSize: 15 }}>
-          Cancel
+          {props.cancel}
         </button>
       </div>
     </div>

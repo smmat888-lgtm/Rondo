@@ -13,6 +13,9 @@ export type ProvinceRules = {
   breakAfterMinutes: number; // no more than this many minutes in a row without a break
   breakMinutes: number; // length of the required break
   callInMinimumMinutes: number; // minimum paid time when someone reports for work
+  callInPaidAt: "minWage" | "regularRate"; // NS: at minimum wage; QC: at the person's usual rate
+  tippedMinWageCents?: number; // lower minimum for staff who customarily get tips, where the province has one
+  source: string; // where to re-check these numbers
 };
 
 export const NOVA_SCOTIA: ProvinceRules = {
@@ -23,9 +26,31 @@ export const NOVA_SCOTIA: ProvinceRules = {
   breakAfterMinutes: 5 * 60,
   breakMinutes: 30,
   callInMinimumMinutes: 3 * 60,
+  callInPaidAt: "minWage",
+  source: "novascotia.ca/lae/employmentrights (Labour Standards Code, Minimum Wage Order (General))",
+};
+
+// Quebec, Act respecting labour standards (checked Dec 2026 on cnesst.gouv.qc.ca):
+// - general minimum wage $16.60 and tipped minimum $13.30 since May 1, 2026
+//   (changes every May 1; the tipped rate is for staff who customarily get tips, e.g. servers, bartenders)
+// - overtime at time and a half after a 40-hour standard week (s. 52, 55)
+// - 30-minute meal break after 5 hours in a row, unpaid unless they must stay at their station (s. 79)
+// - reporting pay: sent home before 3 hours in a row -> 3 hours at their usual hourly rate (s. 58)
+export const QUEBEC: ProvinceRules = {
+  province: "QC",
+  minWageCents: 1660,
+  tippedMinWageCents: 1330,
+  overtimeAfterMinutes: 40 * 60,
+  overtimeMultiplier: 1.5,
+  breakAfterMinutes: 5 * 60,
+  breakMinutes: 30,
+  callInMinimumMinutes: 3 * 60,
+  callInPaidAt: "regularRate",
+  source: "cnesst.gouv.qc.ca (Act respecting labour standards)",
 };
 
 export function rulesFor(province: string): ProvinceRules {
   if (province === "NS") return NOVA_SCOTIA;
+  if (province === "QC") return QUEBEC;
   throw new Error(`No labour rules configured for province ${province}`);
 }

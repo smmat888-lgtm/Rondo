@@ -60,6 +60,14 @@ CREATE TABLE IF NOT EXISTS tip_pools (
   created_at TEXT NOT NULL,
   UNIQUE (venue_id, business_date)
 );
+CREATE TABLE IF NOT EXISTS time_off (
+  staff_id TEXT NOT NULL REFERENCES staff(id),
+  venue_id TEXT NOT NULL REFERENCES venues(id),
+  date TEXT NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (staff_id, date)
+);
 CREATE TABLE IF NOT EXISTS tip_shares (
   pool_id TEXT NOT NULL REFERENCES tip_pools(id) ON DELETE CASCADE,
   staff_id TEXT NOT NULL REFERENCES staff(id),

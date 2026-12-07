@@ -14,13 +14,17 @@ export async function api<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-export function dayLabel(date: string): string {
+const DAY_NAMES_FR = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+
+export function dayLabel(date: string, lang: "en" | "fr" = "en"): string {
   const d = new Date(`${date}T12:00:00Z`);
-  return `${DAY_NAMES[d.getUTCDay()]} ${d.getUTCDate()}`;
+  return `${(lang === "fr" ? DAY_NAMES_FR : DAY_NAMES)[d.getUTCDay()]} ${d.getUTCDate()}`;
 }
 
-export function timeIn(iso: string, tz: string): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+export function timeIn(iso: string, tz: string, lang: "en" | "fr" = "en"): string {
+  return new Intl.DateTimeFormat(lang === "fr" ? "fr-CA" : "en-CA", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(
+    new Date(iso),
+  );
 }
 
 export function dateIn(iso: string, tz: string): string {

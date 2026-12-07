@@ -100,3 +100,36 @@ describe("turning punches into sessions", () => {
     expect(s[0].flags[0]).toContain("no clock-in");
   });
 });
+
+describe("Quebec pay rules", () => {
+  it("pays time and a half after 40 hours, not 48", async () => {
+    const { QUEBEC } = await import("../src/lib/rules");
+    // 5 x 9h = 45h at $20: 40h straight + 5h at $30
+    const punches = ["01", "02", "03", "04", "05"].flatMap((d) => shift(`2026-11-${d}`, "09:00", "18:00"));
+    const pay = weekPay(buildSessions(punches), 2000, QUEBEC);
+    expect(pay.regularMinutes).toBe(40 * 60);
+    expect(pay.overtimeMinutes).toBe(300);
+    expect(pay.grossCents).toBe(40 * 2000 + 5 * 3000);
+  });
+
+  it("reporting pay is 3 hours at the person's usual rate", async () => {
+    const { QUEBEC } = await import("../src/lib/rules");
+    // Sent home after 1h at $25: owed 3h x $25 = $75 (Nova Scotia would use minimum wage)
+    const pay = weekPay(buildSessions(shift("2026-11-02", "17:00", "18:00")), 2500, QUEBEC);
+    expect(pay.grossCents).toBe(7500);
+    expect(pay.callInTopUpCents).toBe(5000);
+  });
+
+  it("tipped staff may be paid the tipped minimum; others may not", async () => {
+    const { QUEBEC } = await import("../src/lib/rules");
+    const s = buildSessions(shift("2026-11-02", "17:00", "21:00"));
+    expect(weekPay(s, 1330, QUEBEC, { tipped: true }).warnings).toEqual([]);
+    expect(weekPay(s, 1330, QUEBEC).warnings[0]).toMatch(/below the QC minimum wage/);
+    expect(weekPay(s, 1300, QUEBEC, { tipped: true }).warnings[0]).toMatch(/below the QC tipped minimum wage/);
+  });
+
+  it("Nova Scotia has no tipped minimum: tipped staff still need the general minimum", () => {
+    const s = buildSessions(shift("2026-11-02", "17:00", "21:00"));
+    expect(weekPay(s, 1600, NOVA_SCOTIA, { tipped: true }).warnings[0]).toMatch(/below the NS minimum wage/);
+  });
+});
