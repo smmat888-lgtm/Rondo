@@ -61,11 +61,9 @@ tests/                   Automated tests
 
 ## Not built yet
 
-Manager and staff accounts (right now one demo venue, no sign-in), shift
-swaps and availability, notifications, a service worker so the clock page
-itself loads with no connection, French. Separate manager accounts with their own passwords
-(today managers use their 4-digit clock PIN). See the technical
-spec PDF for the order.
+More than one venue, and real accounts (managers sign in with their 4-digit
+clock PIN for now; no passwords or email sign-in), shift swaps and
+availability, notifications, French. See the technical spec PDF for the order.
 
 ## Important
 
