@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api, dateIn, dayLabel, timeIn, type StaffLite } from "@/lib/client";
 import { type PunchType } from "@/lib/hours";
 import { useLang } from "@/lib/i18n";
+import type { DayAvailability } from "@/lib/availability";
 import { addDays, formatHours, formatMoney } from "@/lib/time";
 
 type Session = { start: string; end: string | null; paidMinutes: number; flags: string[]; breaks: { start: string; end: string | null }[] };
@@ -26,6 +27,7 @@ type Week = {
   };
   tipsCents: number;
   timeOff: { date: string; note: string | null }[];
+  availability: DayAvailability[];
 };
 
 export default function MyHoursPage() {
@@ -38,6 +40,8 @@ export default function MyHoursPage() {
   const [error, setError] = useState<string | null>(null);
   const [offDate, setOffDate] = useState("");
   const [offNote, setOffNote] = useState("");
+  const [avail, setAvail] = useState<DayAvailability[] | null>(null);
+  const [availMsg, setAvailMsg] = useState<string | null>(null);
 
   useEffect(() => {
     api<{ staff: StaffLite[] }>("/api/staff").then((r) => setStaff(r.staff));
@@ -59,6 +63,17 @@ export default function MyHoursPage() {
       setOffDate("");
       setOffNote("");
       await load(anchor);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function saveAvail() {
+    if (!avail) return;
+    try {
+      await api("/api/me/availability", { method: "PUT", body: JSON.stringify({ staffId, pin, days: avail }) });
+      setAvailMsg(t("avail.saved"));
+      setError(null);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -118,7 +133,7 @@ export default function MyHoursPage() {
         <button className="btn ghost" onClick={() => load(addDays(anchor ?? weekStart, 7))}>
           {t("common.nextWeek")}
         </button>
-        <button className="btn ghost" onClick={() => { setData(null); setPin(""); }}>
+        <button className="btn ghost" onClick={() => { setData(null); setPin(""); setAvail(null); setAvailMsg(null); }}>
           {t("common.signOut")}
         </button>
       </div>
@@ -140,6 +155,62 @@ export default function MyHoursPage() {
       ))}
 
       {error && <div className="banner bad">{server(error)}</div>}
+
+      <h2>{t("avail.title")}</h2>
+      <p className="muted">{t("avail.lead")}</p>
+      {(() => {
+        const days = avail ?? data.availability;
+        const set = (i: number, patch: Partial<DayAvailability>) => {
+          setAvailMsg(null);
+          setAvail(days.map((d) => (d.weekday === i ? { ...d, ...patch } : d)));
+        };
+        const mode = (d: DayAvailability) => (!d.available ? "none" : d.from || d.to ? "between" : "any");
+        return (
+          <table>
+            <tbody>
+              {[1, 2, 3, 4, 5, 6, 0].map((i) => {
+                const d = days[i];
+                return (
+                  <tr key={i}>
+                    <td>{t(`day.${i}` as "day.0")}</td>
+                    <td>
+                      <select
+                        value={mode(d)}
+                        aria-label={t(`day.${i}` as "day.0")}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (v === "any") set(i, { available: true, from: null, to: null });
+                          if (v === "none") set(i, { available: false, from: null, to: null });
+                          if (v === "between") set(i, { available: true, from: d.from ?? "17:00", to: d.to ?? "23:59" });
+                        }}
+                      >
+                        <option value="any">{t("avail.any")}</option>
+                        <option value="none">{t("avail.none")}</option>
+                        <option value="between">{t("avail.between")}</option>
+                      </select>
+                    </td>
+                    <td>
+                      {mode(d) === "between" && (
+                        <>
+                          <input type="time" value={d.from ?? ""} onChange={(e) => set(i, { from: e.target.value || null })} />{" "}
+                          {t("common.to")}{" "}
+                          <input type="time" value={d.to ?? ""} onChange={(e) => set(i, { to: e.target.value || null })} />
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        );
+      })()}
+      <div className="row" style={{ marginTop: 8 }}>
+        <button className="btn" onClick={saveAvail} disabled={!avail}>
+          {t("avail.save")}
+        </button>
+        {availMsg && <span className="tag on">{availMsg}</span>}
+      </div>
 
       <h2>{t("me.daysOff")}</h2>
       <p className="muted">{t("me.daysOffLead")}</p>

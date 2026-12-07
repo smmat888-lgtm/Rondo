@@ -1,0 +1,32 @@
+// Browser check of weekly availability (save on My hours, see on Schedule, warning when booking). Same setup as offline-clock-check.mjs.
+import { chromium } from "playwright";
+const base = process.env.RONDO_URL ?? "http://localhost:3000";
+const b = await chromium.launch(); const page = await (await b.newContext({ locale: "en-CA" })).newPage();
+const errs = []; page.on("pageerror", e => errs.push(e.message));
+await page.goto(base + "/me"); await page.waitForTimeout(700);
+await page.selectOption("select", "staff-maria"); await page.fill("input[type=password]", "1234"); await page.click("form button.btn");
+await page.waitForSelector("text=My availability");
+await page.selectOption("select[aria-label=Tuesday]", "none");
+await page.selectOption("select[aria-label=Friday]", "between");
+const fri = page.locator("tr:has(select[aria-label=Friday]) input[type=time]");
+await fri.nth(0).fill("17:00"); await fri.nth(1).fill("23:00");
+await page.click("text=Save availability"); await page.waitForSelector("text=Availability saved.");
+console.log("saved");
+await page.reload(); await page.selectOption("select", "staff-maria"); await page.fill("input[type=password]", "1234"); await page.click("form button.btn");
+await page.waitForSelector("text=My availability");
+console.log("after reload: Tue =", await page.locator("select[aria-label=Tuesday]").inputValue(), "| Fri =", await page.locator("select[aria-label=Friday]").inputValue(), await fri.nth(0).inputValue(), "-", await fri.nth(1).inputValue());
+await page.goto(base + "/schedule"); await page.waitForTimeout(900);
+console.log("Unavailable tags:", await page.locator(".tag:text-is('Unavailable')").count());
+await page.fill("input[type=password]", "1234"); await page.click("button[type=submit]"); await page.waitForSelector("text=Signed in as");
+// Maria's row: find the row cells; add on Friday (6th cell = index 4 Mon-based)
+const row = page.locator(".grid > .name:has-text('Maria')");
+const cells = page.locator(".cell");
+const days = await page.locator(".head").allInnerTexts();
+const friIdx = days.findIndex(d => d.startsWith("Fri")) - 1;
+const names = await page.locator(".grid .who b").allInnerTexts();
+const mariaRow = names.findIndex(n => n.includes("Maria"));
+await cells.nth(mariaRow * 7 + friIdx).locator("button.add").click();
+await page.locator(".card input[type=time]").nth(0).fill("16:00");
+console.log("warning:", await page.locator(".card .banner").first().innerText());
+console.log("errors:", errs.length ? errs : "none");
+await b.close();

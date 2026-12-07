@@ -7,6 +7,7 @@ import { NOVA_SCOTIA, rulesFor, type ProvinceRules } from "@/lib/rules";
 import ManagerBar from "../ManagerBar";
 import { useLang } from "@/lib/i18n";
 import type { PunchType } from "@/lib/hours";
+import { availabilityProblem, type DayAvailability } from "@/lib/availability";
 
 type Shift = { id: string; staffId: string; role: string; startAt: string; endAt: string; note: string | null };
 type Week = {
@@ -14,6 +15,7 @@ type Week = {
   days: string[];
   shifts: Shift[];
   timeOff: { staffId: string; date: string; note: string | null }[];
+  availability: Record<string, DayAvailability[]>;
 };
 type Draft = { staffId: string; date: string; start: string; end: string };
 
@@ -102,6 +104,11 @@ export default function SchedulePage() {
   const name = (id: string) => staff.find((s) => s.id === id)?.name ?? "";
   const offOn = (staffId: string, day: string) => week.timeOff.find((o) => o.staffId === staffId && o.date === day);
   const draftOff = draft ? offOn(draft.staffId, draft.date) : undefined;
+  const draftAvail = draft
+    ? availabilityProblem(week.availability[draft.staffId] ?? [], draft.date, draft.start, draft.end)
+    : null;
+  const unavailable = (staffId: string, day: string) =>
+    week.availability[staffId]?.[new Date(`${day}T12:00:00Z`).getUTCDay()]?.available === false;
 
   return (
     <>
@@ -227,6 +234,9 @@ export default function SchedulePage() {
             </button>
           </div>
           {draft.end < draft.start && <p className="muted">{t("schedule.overnight")}</p>}
+          {draftAvail && (
+            <div className="banner">{t("avail.warn", { name: name(draft.staffId), reason: server(draftAvail) })}</div>
+          )}
           {draftOff && (
             <div className="banner">
               {t("dayoff.warn", { name: name(draft.staffId), note: draftOff.note ? ` (${draftOff.note})` : "" })}
@@ -255,6 +265,7 @@ export default function SchedulePage() {
                 </div>
                 {week.days.map((d) => (
                   <div key={d} className="cell">
+                    {unavailable(s.id, d) && <span className="tag">{t("avail.tagNone")}</span>}
                     {offOn(s.id, d) && (
                       <span className="tag late" title={offOn(s.id, d)?.note ?? ""}>
                         {t("dayoff.tag")}

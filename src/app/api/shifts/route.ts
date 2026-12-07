@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createShift, listShifts, listTimeOff, weekRange } from "@/lib/repo";
+import { createShift, getAvailability, listShifts, listStaff, listTimeOff, weekRange } from "@/lib/repo";
 import { addDays } from "@/lib/time";
 import { bad, body, currentVenue, needManager, todayIn } from "@/lib/server";
 
@@ -15,6 +15,7 @@ export function GET(req: Request) {
     days: range.days,
     shifts: listShifts(db, venue.id, range.fromUtc, range.toUtc),
     timeOff: listTimeOff(db, venue.id, range.start, addDays(range.start, 7)),
+    availability: Object.fromEntries(listStaff(db, venue.id).map((s) => [s.id, getAvailability(db, s.id)])),
   });
 }
 
