@@ -13,6 +13,8 @@ export type ProvinceRules = {
   breakAfterMinutes: number; // no more than this many minutes in a row without a break
   breakMinutes: number; // length of the required break
   callInMinimumMinutes: number; // minimum paid time when someone reports for work
+  overtimeWarnAtMinutes: number; // schedule warning before the overtime line
+  weeklyRestMinutes: number; // consecutive time off each week (verify exemptions with a lawyer)
   callInPaidAt: "minWage" | "regularRate"; // NS: at minimum wage; QC: at the person's usual rate
   tippedMinWageCents?: number; // lower minimum for staff who customarily get tips, where the province has one
   source: string; // where to re-check these numbers
@@ -26,6 +28,8 @@ export const NOVA_SCOTIA: ProvinceRules = {
   breakAfterMinutes: 5 * 60,
   breakMinutes: 30,
   callInMinimumMinutes: 3 * 60,
+  overtimeWarnAtMinutes: 44 * 60,
+  weeklyRestMinutes: 24 * 60,
   callInPaidAt: "minWage",
   source: "novascotia.ca/lae/employmentrights (Labour Standards Code, Minimum Wage Order (General))",
 };
@@ -45,6 +49,8 @@ export const QUEBEC: ProvinceRules = {
   breakAfterMinutes: 5 * 60,
   breakMinutes: 30,
   callInMinimumMinutes: 3 * 60,
+  overtimeWarnAtMinutes: 36 * 60,
+  weeklyRestMinutes: 32 * 60, // s. 78: at least 32 consecutive hours off each week
   callInPaidAt: "regularRate",
   source: "cnesst.gouv.qc.ca (Act respecting labour standards)",
 };

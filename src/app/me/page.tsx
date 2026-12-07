@@ -1,18 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { api, dateIn, dayLabel, timeIn, type StaffLite } from "@/lib/client";
 import { type PunchType } from "@/lib/hours";
 import { useLang } from "@/lib/i18n";
 import { addDays, formatHours, formatMoney } from "@/lib/time";
 
 type Session = { start: string; end: string | null; paidMinutes: number; flags: string[]; breaks: { start: string; end: string | null }[] };
+type Window = { dow: number; start: string; end: string };
+
 type Week = {
   timezone: string;
   overtimeAfterHours: number;
   week: string[];
   staff: { name: string; role: string; hourlyRateCents: number };
-  shifts: { id: string; startAt: string; endAt: string }[];
+  shifts: { id: string; startAt: string; endAt: string; note: string | null }[];
+  offers: { offerId: string; role: string; startAt: string; endAt: string; expiresAt: string }[];
+  notifications: { id: string; subject: string; body: string; createdAt: string }[];
+  availability: Window[];
   sessions: Session[];
   punches: { id: string; type: PunchType; clientTime: string; receiptCode: string; syncedLate: boolean; flag: string | null }[];
   pay: {
@@ -36,12 +41,25 @@ export default function MyHoursPage() {
   const [anchor, setAnchor] = useState<string | undefined>();
   const [data, setData] = useState<Week | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [offDate, setOffDate] = useState("");
   const [offNote, setOffNote] = useState("");
 
   useEffect(() => {
     api<{ staff: StaffLite[] }>("/api/staff").then((r) => setStaff(r.staff));
   }, []);
+
+  async function act(url: string, payload: object, done: string) {
+    try {
+      await api(url, { method: "POST", body: JSON.stringify({ staffId, pin, ...payload }) });
+      setNotice(done);
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+      setNotice(null);
+    }
+    await load(anchor);
+  }
 
   async function load(week?: string) {
     try {
@@ -123,6 +141,28 @@ export default function MyHoursPage() {
         </button>
       </div>
 
+      {notice && <div className="banner ok">{notice}</div>}
+
+      {data.offers.map((o) => (
+        <div key={o.offerId} className="card offer">
+          <div>
+            <b>{t("me.offerTitle")}</b>
+            <div>
+              {o.role}, {dayLabel(dateIn(o.startAt, tz), lang)} {timeIn(o.startAt, tz, lang)} {t("common.to")} {timeIn(o.endAt, tz, lang)}
+            </div>
+            <div className="muted">{t("me.offerAnswerBy", { time: timeIn(o.expiresAt, tz, lang) })}</div>
+          </div>
+          <div className="row">
+            <button className="btn" onClick={() => act("/api/me/offer", { offerId: o.offerId, accept: true }, t("me.taken"))}>
+              {t("me.take")}
+            </button>
+            <button className="btn ghost" onClick={() => act("/api/me/offer", { offerId: o.offerId, accept: false }, t("me.declined"))}>
+              {t("me.cant")}
+            </button>
+          </div>
+        </div>
+      ))}
+
       <div className="cards">
         <Stat k={t("me.hoursWorked")} v={formatHours(data.pay.paidMinutes, lang)} />
         <Stat k={t("me.overtime", { h: data.overtimeAfterHours })} v={formatHours(data.pay.overtimeMinutes, lang)} />
@@ -190,6 +230,19 @@ export default function MyHoursPage() {
                 <td>{dayLabel(dateIn(s.startAt, tz), lang)}</td>
                 <td>
                   {timeIn(s.startAt, tz, lang)} {t("common.to")} {timeIn(s.endAt, tz, lang)}
+                  {s.note && <div className="muted">{s.note}</div>}
+                </td>
+                <td style={{ textAlign: "right" }}>
+                  {Date.parse(s.endAt) > Date.now() && (
+                    <button
+                      className="btn ghost"
+                      onClick={() => {
+                        if (confirm(t("me.cantConfirm"))) act(`/api/shifts/${s.id}/callout`, {}, t("me.calledOut"));
+                      }}
+                    >
+                      {t("me.cantMake")}
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}
@@ -232,6 +285,31 @@ export default function MyHoursPage() {
         </table>
       )}
 
+      {data.notifications.length > 0 && (
+        <>
+          <h2>{t("me.messages")}</h2>
+          <table>
+            <tbody>
+              {data.notifications.map((n) => (
+                <tr key={n.id}>
+                  <td className="muted" style={{ whiteSpace: "nowrap" }}>
+                    {dayLabel(dateIn(n.createdAt, tz), lang)} {timeIn(n.createdAt, tz, lang)}
+                  </td>
+                  <td>
+                    <b>{n.subject}</b>
+                    <div className="muted" style={{ whiteSpace: "pre-line" }}>
+                      {n.body}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      <Availability initial={data.availability} save={(windows) => act("/api/me/availability", { windows }, t("avail.saved"))} />
+
       <h2>{t("me.receipts")}</h2>
       <table>
         <thead>
@@ -258,6 +336,51 @@ export default function MyHoursPage() {
           ))}
         </tbody>
       </table>
+    </>
+  );
+}
+
+function Availability(props: { initial: Window[]; save: (w: Window[]) => void }) {
+  const { t } = useLang();
+  // No rows saved means "any time", shown as every day ticked 00:00 to 00:00.
+  const start = (dow: number) => props.initial.find((w) => w.dow === dow);
+  const [rows, setRows] = useState(() =>
+    [0, 1, 2, 3, 4, 5, 6].map((dow) => ({
+      on: props.initial.length === 0 || !!start(dow),
+      start: start(dow)?.start ?? "00:00",
+      end: start(dow)?.end ?? "00:00",
+    })),
+  );
+  const set = (i: number, patch: Partial<(typeof rows)[number]>) => setRows(rows.map((r, n) => (n === i ? { ...r, ...patch } : r)));
+  const anyTime = rows.every((r) => r.on && r.start === "00:00" && r.end === "00:00");
+
+  return (
+    <>
+      <h2>{t("avail.title")}</h2>
+      <p className="muted">{t("avail.lead")}</p>
+      <div className="card avail">
+        {rows.map((r, i) => (
+          <Fragment key={i}>
+            <b>{t(`dow.${i}` as "dow.0")}</b>
+            <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <input type="checkbox" checked={r.on} onChange={(e) => set(i, { on: e.target.checked })} /> {r.on ? t("avail.on") : t("avail.off")}
+            </label>
+            <span className="row">
+              {r.on && (
+                <>
+                  <input type="time" value={r.start} onChange={(e) => set(i, { start: e.target.value })} />
+                  <span className="muted">{t("common.to")}</span>
+                  <input type="time" value={r.end} onChange={(e) => set(i, { end: e.target.value })} />
+                </>
+              )}
+            </span>
+          </Fragment>
+        ))}
+        <span />
+        <button className="btn" onClick={() => props.save(anyTime ? [] : rows.flatMap((r, dow) => (r.on ? [{ dow, start: r.start, end: r.end }] : [])))}>
+          {t("avail.save")}
+        </button>
+      </div>
     </>
   );
 }
