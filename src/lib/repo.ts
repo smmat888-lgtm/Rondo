@@ -1,6 +1,7 @@
 // All reads and writes the screens need, in one place.
 
 import { randomUUID } from "node:crypto";
+import type { DayAvailability } from "./availability";
 import { hashPin, type DB } from "./db";
 import { buildSessions, clockState, type Punch, type PunchType, type Session } from "./hours";
 import { weekPay, type WeekPay } from "./pay";
@@ -40,6 +41,80 @@ export function listStaff(db: DB, venueId: string): Staff[] {
     hourlyRateCents: Number(r.hourly_rate_cents),
     tipEligible: Number(r.tip_eligible) === 1,
   }));
+}
+
+// ---------- Staff management (managers) ----------
+// Managers add people, change role, pay rate and tips, reset a forgotten PIN,
+// and remove people who left. Removing only hides them: their punches, shifts
+// and pay history stay for the records. The last manager can't be removed or
+// changed to another role, so nobody gets locked out.
+
+const PIN_RE = /^\d{4}$/;
+const isManagerRole = (role: string) => role.trim().toLowerCase() === "manager";
+
+function cleanStaffInput(input: { name?: string; role?: string; hourlyRateCents?: number }) {
+  if (input.name !== undefined && !input.name.trim()) throw new Error("Name is required");
+  if (input.role !== undefined && !input.role.trim()) throw new Error("Role is required");
+  if (input.hourlyRateCents !== undefined && (!Number.isInteger(input.hourlyRateCents) || input.hourlyRateCents < 0 || input.hourlyRateCents > 50000)) {
+    throw new Error("Hourly rate must be between $0 and $500");
+  }
+}
+
+function activeManagers(db: DB, venueId: string) {
+  return listStaff(db, venueId).filter((s) => isManagerRole(s.role));
+}
+
+export function addStaff(
+  db: DB,
+  venueId: string,
+  input: { name: string; role: string; hourlyRateCents: number; tipEligible: boolean; pin: string },
+): Staff {
+  cleanStaffInput(input);
+  if (!PIN_RE.test(input.pin)) throw new Error("PIN must be 4 digits");
+  const id = `staff-${randomUUID().slice(0, 8)}`;
+  db.prepare(
+    "INSERT INTO staff (id, venue_id, name, role, hourly_rate_cents, pin_hash, tip_eligible, active) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+  ).run(id, venueId, input.name.trim(), input.role.trim(), input.hourlyRateCents, hashPin(id, input.pin), input.tipEligible ? 1 : 0);
+  return listStaff(db, venueId).find((s) => s.id === id)!;
+}
+
+export function updateStaff(
+  db: DB,
+  venueId: string,
+  staffId: string,
+  input: { name?: string; role?: string; hourlyRateCents?: number; tipEligible?: boolean },
+): Staff {
+  const cur = listStaff(db, venueId).find((s) => s.id === staffId);
+  if (!cur) throw new Error("Unknown staff member");
+  cleanStaffInput(input);
+  if (input.role !== undefined && isManagerRole(cur.role) && !isManagerRole(input.role) && activeManagers(db, venueId).length <= 1) {
+    throw new Error("Keep at least one manager");
+  }
+  db.prepare("UPDATE staff SET name = ?, role = ?, hourly_rate_cents = ?, tip_eligible = ? WHERE id = ? AND venue_id = ?").run(
+    input.name?.trim() ?? cur.name,
+    input.role?.trim() ?? cur.role,
+    input.hourlyRateCents ?? cur.hourlyRateCents,
+    (input.tipEligible ?? cur.tipEligible) ? 1 : 0,
+    staffId,
+    venueId,
+  );
+  return listStaff(db, venueId).find((s) => s.id === staffId)!;
+}
+
+export function resetPin(db: DB, venueId: string, staffId: string, pin: string) {
+  if (!listStaff(db, venueId).some((s) => s.id === staffId)) throw new Error("Unknown staff member");
+  if (!PIN_RE.test(pin)) throw new Error("PIN must be 4 digits");
+  db.prepare("UPDATE staff SET pin_hash = ? WHERE id = ?").run(hashPin(staffId, pin), staffId);
+}
+
+export function removeStaff(db: DB, venueId: string, staffId: string, now = new Date()) {
+  const cur = listStaff(db, venueId).find((s) => s.id === staffId);
+  if (!cur) throw new Error("Unknown staff member");
+  if (isManagerRole(cur.role) && activeManagers(db, venueId).length <= 1) throw new Error("Keep at least one manager");
+  db.prepare("UPDATE staff SET active = 0 WHERE id = ?").run(staffId);
+  // Their future shifts come off the schedule; past ones stay for the records.
+  db.prepare("UPDATE swaps SET status = 'cancelled' WHERE status IN ('open','taken') AND (from_staff = ? OR to_staff = ?)").run(staffId, staffId);
+  db.prepare("DELETE FROM shifts WHERE staff_id = ? AND venue_id = ? AND start_at > ?").run(staffId, venueId, now.toISOString());
 }
 
 export function checkPin(db: DB, staffId: string, pin: string): boolean {
@@ -107,8 +182,86 @@ export function createShift(
   return shift;
 }
 
+// Copies every shift from one week into another (same people, same days, same
+// local times, so it stays right across a daylight-saving change). A shift is
+// skipped when that person already has an overlapping shift in the new week,
+// so copying twice never doubles anything.
+export function copyWeek(db: DB, venue: Venue, fromWeekStart: string, toWeekStart: string): { copied: number; skipped: number } {
+  const from = weekRange(venue, fromWeekStart);
+  const to = weekRange(venue, toWeekStart);
+  if (from.start === to.start) throw new Error("Pick a different week to copy into");
+  const shift = (Date.parse(`${to.start}T12:00:00Z`) - Date.parse(`${from.start}T12:00:00Z`)) / 86400000;
+  let copied = 0;
+  let skipped = 0;
+  db.exec("BEGIN");
+  try {
+    for (const sh of listShifts(db, venue.id, from.fromUtc, from.toUtc)) {
+      const a = localParts(sh.startAt, venue.timezone);
+      const b = localParts(sh.endAt, venue.timezone);
+      const date = addDays(a.date, shift);
+      const startAt = zonedToUtc(date, a.time, venue.timezone);
+      const endAt = zonedToUtc(addDays(b.date, shift), b.time, venue.timezone);
+      const clash = db
+        .prepare("SELECT 1 FROM shifts WHERE venue_id = ? AND staff_id = ? AND start_at < ? AND end_at > ?")
+        .get(venue.id, sh.staffId, endAt, startAt);
+      if (clash || !listStaff(db, venue.id).some((x) => x.id === sh.staffId)) {
+        skipped++;
+        continue;
+      }
+      db.prepare("INSERT INTO shifts (id, venue_id, staff_id, role, start_at, end_at, note) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+        randomUUID(),
+        venue.id,
+        sh.staffId,
+        sh.role,
+        startAt,
+        endAt,
+        sh.note,
+      );
+      copied++;
+    }
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+  return { copied, skipped };
+}
+
 export function deleteShift(db: DB, venueId: string, shiftId: string): boolean {
+  // Any swap on the shift ends with it.
+  db.prepare("UPDATE swaps SET status = 'cancelled' WHERE shift_id = ? AND status IN ('open','taken')").run(shiftId);
   return Number(db.prepare("DELETE FROM shifts WHERE id = ? AND venue_id = ?").run(shiftId, venueId).changes) > 0;
+}
+
+// ---------- Weekly availability ----------
+// Each person says, per weekday, whether they can work: any time, not at all,
+// or only between two times (e.g. Fridays from 17:00). Days with no row mean
+// "any time". The schedule shows it and warns before booking outside it.
+
+
+export function getAvailability(db: DB, staffId: string): DayAvailability[] {
+  const rows = db.prepare("SELECT * FROM availability WHERE staff_id = ?").all(staffId) as Row[];
+  const byDay = new Map(rows.map((r) => [Number(r.weekday), r]));
+  return [0, 1, 2, 3, 4, 5, 6].map((d) => {
+    const r = byDay.get(d);
+    return r
+      ? { weekday: d, available: Number(r.available) === 1, from: r.from_time == null ? null : str(r.from_time), to: r.to_time == null ? null : str(r.to_time) }
+      : { weekday: d, available: true, from: null, to: null };
+  });
+}
+
+export function setAvailability(db: DB, venueId: string, staffId: string, days: DayAvailability[]) {
+  if (!listStaff(db, venueId).some((s) => s.id === staffId)) throw new Error("Unknown staff member");
+  const time = /^\d{2}:\d{2}$/;
+  for (const d of days) {
+    if (!Number.isInteger(d.weekday) || d.weekday < 0 || d.weekday > 6) throw new Error("Weekday must be 0 (Sunday) to 6");
+    if ((d.from && !time.test(d.from)) || (d.to && !time.test(d.to))) throw new Error("Times must be HH:MM");
+  }
+  const put = db.prepare(
+    `INSERT INTO availability (staff_id, weekday, available, from_time, to_time) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (staff_id, weekday) DO UPDATE SET available = excluded.available, from_time = excluded.from_time, to_time = excluded.to_time`,
+  );
+  for (const d of days) put.run(staffId, d.weekday, d.available ? 1 : 0, d.available ? d.from || null : null, d.available ? d.to || null : null);
 }
 
 // ---------- Days off ----------
