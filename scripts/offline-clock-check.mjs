@@ -3,7 +3,7 @@
 //   npm run build && npm start   (other terminal)   node scripts/offline-clock-check.mjs
 // Run against a throwaway database (RONDO_DB=/tmp/test.db npm start): it makes a real punch.
 import { chromium } from "playwright";
-const base = "http://localhost:3123";
+const base = process.env.RONDO_URL ?? "http://localhost:3000";
 const browser = await chromium.launch();
 const ctx = await browser.newContext();
 const page = await ctx.newPage();
