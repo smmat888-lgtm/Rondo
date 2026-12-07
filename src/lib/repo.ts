@@ -111,6 +111,35 @@ export function deleteShift(db: DB, venueId: string, shiftId: string): boolean {
   return Number(db.prepare("DELETE FROM shifts WHERE id = ? AND venue_id = ?").run(shiftId, venueId).changes) > 0;
 }
 
+// ---------- Days off ----------
+// Staff ask for a day off on My hours; the schedule shows it and warns the
+// manager before booking that person that day. A request, not a hard block:
+// the manager can still schedule them (e.g. after talking it over).
+
+export type TimeOff = { staffId: string; date: string; note: string | null };
+
+export function listTimeOff(db: DB, venueId: string, fromDate: string, toDate: string): TimeOff[] {
+  const rows = db
+    .prepare("SELECT * FROM time_off WHERE venue_id = ? AND date >= ? AND date < ? ORDER BY date")
+    .all(venueId, fromDate, toDate) as Row[];
+  return rows.map((r) => ({ staffId: str(r.staff_id), date: str(r.date), note: r.note == null ? null : str(r.note) }));
+}
+
+export function requestTimeOff(db: DB, venue: Venue, staffId: string, date: string, note?: string, now = new Date()) {
+  if (!listStaff(db, venue.id).some((s) => s.id === staffId)) throw new Error("Unknown staff member");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Date must be YYYY-MM-DD");
+  if (date < localParts(now.toISOString(), venue.timezone).date) throw new Error("That day has already passed");
+  const clean = (note ?? "").trim().slice(0, 200) || null;
+  db.prepare(
+    `INSERT INTO time_off (staff_id, venue_id, date, note, created_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (staff_id, date) DO UPDATE SET note = excluded.note`,
+  ).run(staffId, venue.id, date, clean, now.toISOString());
+}
+
+export function cancelTimeOff(db: DB, venueId: string, staffId: string, date: string): boolean {
+  return Number(db.prepare("DELETE FROM time_off WHERE venue_id = ? AND staff_id = ? AND date = ?").run(venueId, staffId, date).changes) > 0;
+}
+
 // ---------- Time clock ----------
 
 export type PunchResult =
@@ -207,6 +236,7 @@ export type MyWeek = {
   punches: StoredPunch[];
   pay: WeekPay;
   tipsCents: number;
+  timeOff: TimeOff[];
 };
 
 export function myWeek(db: DB, venue: Venue, staffId: string, anyDate: string): MyWeek {
@@ -229,6 +259,7 @@ export function myWeek(db: DB, venue: Venue, staffId: string, anyDate: string): 
     punches: listPunches(db, staffId, range.fromUtc, range.toUtc),
     pay: weekPay(sessions, staff.hourlyRateCents, rulesFor(venue.province), { tipped: staff.tipEligible }),
     tipsCents: Number(tips.total),
+    timeOff: listTimeOff(db, venue.id, range.start, addDays(range.start, 28)).filter((t) => t.staffId === staffId),
   };
 }
 

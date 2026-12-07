@@ -8,7 +8,12 @@ import ManagerBar from "../ManagerBar";
 import { useLang } from "@/lib/i18n";
 
 type Shift = { id: string; staffId: string; role: string; startAt: string; endAt: string; note: string | null };
-type Week = { weekStart: string; days: string[]; shifts: Shift[] };
+type Week = {
+  weekStart: string;
+  days: string[];
+  shifts: Shift[];
+  timeOff: { staffId: string; date: string; note: string | null }[];
+};
 type Draft = { staffId: string; date: string; start: string; end: string };
 
 export default function SchedulePage() {
@@ -71,6 +76,8 @@ export default function SchedulePage() {
   const weekMinutes = (staffId: string) =>
     week.shifts.filter((s) => s.staffId === staffId).reduce((sum, s) => sum + minutesBetween(s.startAt, s.endAt), 0);
   const name = (id: string) => staff.find((s) => s.id === id)?.name ?? "";
+  const offOn = (staffId: string, day: string) => week.timeOff.find((o) => o.staffId === staffId && o.date === day);
+  const draftOff = draft ? offOn(draft.staffId, draft.date) : undefined;
 
   return (
     <>
@@ -124,6 +131,11 @@ export default function SchedulePage() {
             </button>
           </div>
           {draft.end < draft.start && <p className="muted">{t("schedule.overnight")}</p>}
+          {draftOff && (
+            <div className="banner">
+              {t("dayoff.warn", { name: name(draft.staffId), note: draftOff.note ? ` (${draftOff.note})` : "" })}
+            </div>
+          )}
         </div>
       )}
 
@@ -147,6 +159,11 @@ export default function SchedulePage() {
                 </div>
                 {week.days.map((d) => (
                   <div key={d} className="cell">
+                    {offOn(s.id, d) && (
+                      <span className="tag late" title={offOn(s.id, d)?.note ?? ""}>
+                        {t("dayoff.tag")}
+                      </span>
+                    )}
                     {shiftsOn(s.id, d).map((sh) => (
                       <div key={sh.id} className="chip">
                         <span>

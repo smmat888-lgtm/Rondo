@@ -12,6 +12,7 @@ replacement) comes later.
 | **Time clock** (`/clock`) | Kiosk for a bar tablet or phone. Tap name, enter 4-digit PIN, clock in / start break / end break / clock out. Every punch shows a receipt code. If the Wi-Fi is down, the punch is saved on the device and sent when the connection is back, with the original tap time. After one visit online, the page itself also opens with no connection (a service worker keeps a copy of the page and the staff list). |
 | **My hours** (`/me`) | Staff sign in with name + PIN and see their scheduled shifts, worked sessions, every punch with its receipt, hours, overtime, estimated pay and tips for the week. |
 | **Payroll CSV** (button on Schedule) | One row per person for the week: regular and overtime hours, regular, overtime and call-in pay, gross, tips and any warnings (missed break, below minimum wage), with a total line. Opens in Excel or Google Sheets. Names that start with = + - @ are written as text so a spreadsheet can't run them as formulas. |
+| **Days off** (My hours + Schedule) | Staff ask for a day off (with an optional reason) on My hours and can cancel it. The schedule shows "Day off" on that day, and a manager who books them anyway sees a warning first. It's a request, not a block. |
 | **Tips** (`/tips`) | Manager enters the night's tip pool; Rondo splits it by hours worked across tip-eligible staff, exact to the cent. |
 
 **English and French.** Every screen is in English and French (Quebec). It follows the browser's language, and the button at the top right switches it (remembered on that device). The French is a first draft: have a native Quebec French speaker check `src/lib/i18n.ts` before a Montreal pilot. Under Quebec's language law, staff screens there have to be available in French.
@@ -27,7 +28,7 @@ You need [Node.js](https://nodejs.org) 22.13 or newer (free).
 ```bash
 npm install
 npm run dev        # open http://localhost:3000
-npm test           # 45 tests: pay rules (NS + QC), tips, punches, offline queue, payroll export, manager sign-in, EN/FR text
+npm test           # 48 tests: pay rules (NS + QC), tips, punches, offline queue, payroll export, manager sign-in, EN/FR text
 ```
 
 Data is stored in `data/rondo.db` (a single SQLite file). Delete that file to
@@ -66,8 +67,8 @@ tests/                   Automated tests
 ## Not built yet
 
 More than one venue, and real accounts (managers sign in with their 4-digit
-clock PIN for now; no passwords or email sign-in), shift swaps and
-availability, notifications. See the technical spec PDF for the order.
+clock PIN for now; no passwords or email sign-in), shift swaps,
+weekly availability (only one-off days off for now), notifications. See the technical spec PDF for the order.
 
 ## Important
 

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createShift, listShifts, weekRange } from "@/lib/repo";
+import { createShift, listShifts, listTimeOff, weekRange } from "@/lib/repo";
+import { addDays } from "@/lib/time";
 import { bad, body, currentVenue, needManager, todayIn } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +10,12 @@ export function GET(req: Request) {
   const date = new URL(req.url).searchParams.get("week") ?? todayIn(venue.timezone);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return bad("week must be YYYY-MM-DD");
   const range = weekRange(venue, date);
-  return NextResponse.json({ weekStart: range.start, days: range.days, shifts: listShifts(db, venue.id, range.fromUtc, range.toUtc) });
+  return NextResponse.json({
+    weekStart: range.start,
+    days: range.days,
+    shifts: listShifts(db, venue.id, range.fromUtc, range.toUtc),
+    timeOff: listTimeOff(db, venue.id, range.start, addDays(range.start, 7)),
+  });
 }
 
 export async function POST(req: Request) {

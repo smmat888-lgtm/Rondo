@@ -25,6 +25,7 @@ type Week = {
     warnings: string[];
   };
   tipsCents: number;
+  timeOff: { date: string; note: string | null }[];
 };
 
 export default function MyHoursPage() {
@@ -35,6 +36,8 @@ export default function MyHoursPage() {
   const [anchor, setAnchor] = useState<string | undefined>();
   const [data, setData] = useState<Week | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [offDate, setOffDate] = useState("");
+  const [offNote, setOffNote] = useState("");
 
   useEffect(() => {
     api<{ staff: StaffLite[] }>("/api/staff").then((r) => setStaff(r.staff));
@@ -45,6 +48,17 @@ export default function MyHoursPage() {
       setData(await api<Week>("/api/me", { method: "POST", body: JSON.stringify({ staffId, pin, week }) }));
       setAnchor(week);
       setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function dayOff(method: "POST" | "DELETE", date: string, note?: string) {
+    try {
+      await api("/api/me/timeoff", { method, body: JSON.stringify({ staffId, pin, date, note }) });
+      setOffDate("");
+      setOffNote("");
+      await load(anchor);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -124,6 +138,46 @@ export default function MyHoursPage() {
           {server(w)}
         </div>
       ))}
+
+      {error && <div className="banner bad">{server(error)}</div>}
+
+      <h2>{t("me.daysOff")}</h2>
+      <p className="muted">{t("me.daysOffLead")}</p>
+      {data.timeOff.length === 0 ? (
+        <p className="muted">{t("me.noDaysOff")}</p>
+      ) : (
+        <table>
+          <tbody>
+            {data.timeOff.map((o) => (
+              <tr key={o.date}>
+                <td>
+                  {dayLabel(o.date, lang)} ({o.date})
+                </td>
+                <td className="muted">{o.note}</td>
+                <td>
+                  <button className="btn ghost" onClick={() => dayOff("DELETE", o.date)}>
+                    {t("me.cancelDayOff")}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <form
+        className="row"
+        style={{ marginTop: 10 }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (offDate) dayOff("POST", offDate, offNote);
+        }}
+      >
+        <input type="date" value={offDate} onChange={(e) => setOffDate(e.target.value)} required />
+        <input placeholder={t("me.reason")} value={offNote} maxLength={200} onChange={(e) => setOffNote(e.target.value)} />
+        <button className="btn" disabled={!offDate}>
+          {t("me.ask")}
+        </button>
+      </form>
 
       <h2>{t("me.scheduled")}</h2>
       {data.shifts.length === 0 ? (
