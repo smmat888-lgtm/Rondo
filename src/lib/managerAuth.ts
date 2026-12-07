@@ -6,19 +6,16 @@
 // so it can't be forged or edited. Set RONDO_SECRET on a real server; without
 // it a random secret is made at start, which signs everyone out on restart.
 //
-// PINs are only 4 digits, so wrong guesses are limited: 5 wrong PINs for one
-// person locks their manager sign-in for 15 minutes (the clock still works).
+// PIN guessing is limited by pinGuard.ts (5 wrong PINs locks that person for 15 minutes).
 
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { checkPin, listStaff } from "./repo";
 import type { DB } from "./db";
+import { lockedMessage, lockedMinutes, recordPinResult } from "./pinGuard";
 
 export const COOKIE = "rondo_mgr";
 export const SESSION_HOURS = 12;
-const MAX_FAILS = 5;
-const LOCK_MINUTES = 15;
-
-const g = globalThis as unknown as { rondoSecret?: string; rondoFails?: Map<string, { n: number; until: number }> };
+const g = globalThis as unknown as { rondoSecret?: string };
 
 function secret(): string {
   if (process.env.RONDO_SECRET) return process.env.RONDO_SECRET;
@@ -56,20 +53,13 @@ export function isManager(db: DB, venueId: string, staffId: string) {
 export type SignIn = { ok: true; name: string; token: string } | { ok: false; error: string; status: number };
 
 export function signIn(db: DB, venueId: string, staffId: string, pin: string, now = Date.now()): SignIn {
-  const fails = (g.rondoFails ??= new Map());
-  const f = fails.get(staffId);
-  if (f && f.until > now) {
-    return { ok: false, status: 429, error: `Too many wrong PINs. Try again in ${Math.ceil((f.until - now) / 60000)} min.` };
-  }
+  const locked = lockedMinutes(staffId, now);
+  if (locked) return { ok: false, status: 429, error: lockedMessage(locked) };
   const mgr = isManager(db, venueId, staffId);
   if (!mgr) return { ok: false, status: 403, error: "Only managers can sign in here" };
-  if (!/^\d{4}$/.test(pin) || !checkPin(db, staffId, pin)) {
-    const lockOver = !!f && f.until !== 0 && f.until <= now;   // served a lock already: start counting again
-    const n = (f && !lockOver ? f.n : 0) + 1;
-    fails.set(staffId, { n, until: n >= MAX_FAILS ? now + LOCK_MINUTES * 60_000 : 0 });
-    return { ok: false, status: 401, error: "That PIN didn't match" };
-  }
-  fails.delete(staffId);
+  const ok = /^\d{4}$/.test(pin) && checkPin(db, staffId, pin);
+  recordPinResult(staffId, ok, now);
+  if (!ok) return { ok: false, status: 401, error: "That PIN didn't match" };
   return { ok: true, name: mgr.name, token: makeToken(staffId, now) };
 }
 

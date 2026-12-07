@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEMO_VENUE, openDb, seedDemo, type DB } from "../src/lib/db";
 import { COOKIE, makeToken, managerFor, readToken, signIn } from "../src/lib/managerAuth";
+import { lockedMinutes, recordPinResult, resetPinGuard } from "../src/lib/pinGuard";
 
 let db: DB;
 beforeEach(() => {
   db = openDb(":memory:");
   seedDemo(db);
-  (globalThis as { rondoFails?: Map<string, unknown> }).rondoFails?.clear();
+  resetPinGuard();
 });
 
 const req = (cookie?: string) => new Request("http://x/api/payroll", { headers: cookie ? { cookie } : {} });
@@ -47,5 +48,26 @@ describe("manager sign-in", () => {
   it("a cookie for a staff member who is no longer a manager stops working", () => {
     const t = makeToken("staff-maria");
     expect(managerFor(db, DEMO_VENUE, req(`${COOKIE}=${encodeURIComponent(t)}`))).toBeNull();
+  });
+});
+
+describe("PIN guessing limit (clock, My hours, manager sign-in)", () => {
+  it("5 wrong PINs lock that person for 15 minutes; a right PIN resets the count", () => {
+    const t0 = Date.parse("2026-12-07T12:00:00Z");
+    for (let i = 0; i < 4; i++) recordPinResult("staff-maria", false, t0);
+    expect(lockedMinutes("staff-maria", t0)).toBe(0);
+    recordPinResult("staff-maria", true, t0);
+    for (let i = 0; i < 4; i++) recordPinResult("staff-maria", false, t0);
+    expect(lockedMinutes("staff-maria", t0)).toBe(0);          // count restarted after the right PIN
+    recordPinResult("staff-maria", false, t0);
+    expect(lockedMinutes("staff-maria", t0 + 60_000)).toBe(14);
+    expect(lockedMinutes("staff-jamal", t0)).toBe(0);           // only that person
+    expect(lockedMinutes("staff-maria", t0 + 15 * 60_000)).toBe(0);
+  });
+
+  it("wrong PINs at the clock also lock manager sign-in for that person", () => {
+    const t0 = Date.parse("2026-12-07T12:00:00Z");
+    for (let i = 0; i < 5; i++) recordPinResult("staff-ava", false, t0);
+    expect(signIn(db, DEMO_VENUE, "staff-ava", "1234", t0 + 1000)).toMatchObject({ ok: false, status: 429 });
   });
 });

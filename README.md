@@ -18,7 +18,7 @@ replacement) comes later.
 
 The demo bar comes with sample staff and two weeks of shifts and punches. **Every demo PIN is `1234`.**
 
-**Manager sign-in:** changing the schedule, saving a tip pool and downloading payroll need a manager. Sign in on the Schedule or Tips page with a staff member whose role is Manager (demo: Ava Chen, PIN 1234). Anyone can still view the schedule and tips, and the time clock needs no manager. The session lasts 12 hours. Five wrong PINs lock that manager out for 15 minutes. On a real server, set `RONDO_SECRET` to a long random string. Without it, everyone is signed out whenever the server restarts.
+**Manager sign-in:** changing the schedule, saving a tip pool and downloading payroll need a manager. Sign in on the Schedule or Tips page with a staff member whose role is Manager (demo: Ava Chen, PIN 1234). Anyone can still view the schedule and tips, and the time clock needs no manager. The session lasts 12 hours. Five wrong PINs in a row for one person (at the clock, My hours or manager sign-in) lock PIN checks for that person for 15 minutes. A punch made during a lock is kept on the device and sent again later, so no time is lost. On a real server, set `RONDO_SECRET` to a long random string. Without it, everyone is signed out whenever the server restarts.
 
 ## Run it on your computer
 
@@ -27,7 +27,7 @@ You need [Node.js](https://nodejs.org) 22.13 or newer (free).
 ```bash
 npm install
 npm run dev        # open http://localhost:3000
-npm test           # 43 tests: pay rules (NS + QC), tips, punches, offline queue, payroll export, manager sign-in, EN/FR text
+npm test           # 45 tests: pay rules (NS + QC), tips, punches, offline queue, payroll export, manager sign-in, EN/FR text
 ```
 
 Data is stored in `data/rondo.db` (a single SQLite file). Delete that file to
@@ -51,6 +51,7 @@ src/lib/tips.ts          Tip pool split by hours, exact to the cent
 src/lib/payroll.ts       Weekly payroll rows and CSV export
 src/lib/managerAuth.ts   Manager sign-in: signed 12-hour cookie, PIN lockout
 src/lib/i18n.ts          English and French text for every screen
+src/lib/pinGuard.ts      Limits PIN guessing (5 wrong -> 15-minute lock per person)
 public/sw.js             Service worker: the clock page opens offline
 scripts/offline-clock-check.mjs  Browser check: open, punch and sync with no connection
 src/lib/receipt.ts       Punch receipt codes (same result on device and server)
