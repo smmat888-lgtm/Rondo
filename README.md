@@ -11,6 +11,7 @@ replacement) comes later.
 | **Schedule** (`/schedule`) | Week grid, staff down the side, days across. Add a shift with +, remove with ×. Shifts past midnight are handled. Anyone scheduled over 48 hours in the week is highlighted (Nova Scotia overtime line). |
 | **Time clock** (`/clock`) | Kiosk for a bar tablet or phone. Tap name, enter 4-digit PIN, clock in / start break / end break / clock out. Every punch shows a receipt code. If the Wi-Fi is down, the punch is saved on the device and sent when the connection is back, with the original tap time. |
 | **My hours** (`/me`) | Staff sign in with name + PIN and see their scheduled shifts, worked sessions, every punch with its receipt, hours, overtime, estimated pay and tips for the week. |
+| **Payroll CSV** (button on Schedule) | One row per person for the week: regular and overtime hours, regular, overtime and call-in pay, gross, tips and any warnings (missed break, below minimum wage), with a total line. Opens in Excel or Google Sheets. Names that start with = + - @ are written as text so a spreadsheet can't run them as formulas. |
 | **Tips** (`/tips`) | Manager enters the night's tip pool; Rondo splits it by hours worked across tip-eligible staff, exact to the cent. |
 
 The demo bar comes with sample staff and two weeks of shifts and punches. **Every demo PIN is `1234`.**
@@ -22,7 +23,7 @@ You need [Node.js](https://nodejs.org) 22.13 or newer (free).
 ```bash
 npm install
 npm run dev        # open http://localhost:3000
-npm test           # 28 tests: pay rules, tips, punches, offline queue
+npm test           # 31 tests: pay rules, tips, punches, offline queue, payroll export
 ```
 
 Data is stored in `data/rondo.db` (a single SQLite file). Delete that file to
@@ -43,6 +44,7 @@ src/lib/rules.ts         Nova Scotia labour rules (min wage, overtime, breaks, 3
 src/lib/hours.ts         Punches -> work sessions, break checks, flags
 src/lib/pay.ts           Weekly pay estimate: regular, overtime, call-in top-up, warnings
 src/lib/tips.ts          Tip pool split by hours, exact to the cent
+src/lib/payroll.ts       Weekly payroll rows and CSV export
 src/lib/receipt.ts       Punch receipt codes (same result on device and server)
 src/lib/offlineQueue.ts  Device-side punch queue for Wi-Fi drops
 src/lib/db.ts            Database tables and demo staff
@@ -56,7 +58,9 @@ tests/                   Automated tests
 
 Manager and staff accounts (right now one demo venue, no sign-in), shift
 swaps and availability, notifications, a service worker so the clock page
-itself loads with no connection, payroll export, French. See the technical
+itself loads with no connection, French. The payroll CSV and the schedule have
+no manager sign-in yet: add one before a real bar uses Rondo, because the
+export shows everyone's pay. See the technical
 spec PDF for the order.
 
 ## Important

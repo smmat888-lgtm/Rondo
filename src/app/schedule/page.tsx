@@ -74,6 +74,9 @@ export default function SchedulePage() {
         <button className="btn ghost" onClick={() => setAnchor(addDays(week.weekStart, 7))}>
           Next week
         </button>
+        <a className="btn ghost" href={`/api/payroll?week=${week.weekStart}&format=csv`} download>
+          Payroll CSV (hours worked)
+        </a>
       </div>
       {error && <div className="banner bad">{error}</div>}
 
