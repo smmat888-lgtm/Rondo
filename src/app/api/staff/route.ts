@@ -9,5 +9,5 @@ export function GET() {
   const { db, venue } = currentVenue();
   const states = currentClockStates(db, venue.id);
   const staff = listStaff(db, venue.id).map(({ id, name, role }) => ({ id, name, role, state: states[id] }));
-  return NextResponse.json({ venue: { name: venue.name, timezone: venue.timezone }, staff });
+  return NextResponse.json({ venue: { name: venue.name, timezone: venue.timezone, province: venue.province }, staff });
 }

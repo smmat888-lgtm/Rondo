@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, dayLabel, timeIn, dateIn, type StaffLite } from "@/lib/client";
 import { addDays, formatHours, minutesBetween } from "@/lib/time";
-import { NOVA_SCOTIA } from "@/lib/rules";
+import { NOVA_SCOTIA, rulesFor, type ProvinceRules } from "@/lib/rules";
 import ManagerBar from "../ManagerBar";
 
 type Shift = { id: string; staffId: string; role: string; startAt: string; endAt: string; note: string | null };
@@ -18,6 +18,7 @@ export default function SchedulePage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isManager, setIsManager] = useState(false);
+  const [rules, setRules] = useState<ProvinceRules>(NOVA_SCOTIA);
 
   const load = useCallback(async (date: string | null) => {
     const q = date ? `?week=${date}` : "";
@@ -25,8 +26,13 @@ export default function SchedulePage() {
   }, []);
 
   useEffect(() => {
-    api<{ venue: { timezone: string }; staff: StaffLite[] }>("/api/staff").then((r) => {
+    api<{ venue: { timezone: string; province: string }; staff: StaffLite[] }>("/api/staff").then((r) => {
       setTz(r.venue.timezone);
+      try {
+        setRules(rulesFor(r.venue.province));
+      } catch {
+        // unknown province: keep the default
+      }
       setStaff(r.staff);
     });
   }, []);
@@ -68,8 +74,9 @@ export default function SchedulePage() {
     <>
       <h1>Schedule</h1>
       <p className="sub">
-        Week of {dayLabel(week.weekStart)}. Managers: hover a day and press + to add a shift. Anyone scheduled past 48 hours is
-        highlighted, because overtime starts there in Nova Scotia.
+        Week of {dayLabel(week.weekStart)}. Managers: hover a day and press + to add a shift. Anyone scheduled past{" "}
+        {rules.overtimeAfterMinutes / 60} hours is highlighted, because overtime starts there in{" "}
+        {rules.province === "QC" ? "Quebec" : "Nova Scotia"}.
       </p>
       <ManagerBar onChange={(m) => setIsManager(!!m)} />
       <div className="row" style={{ marginBottom: 14 }}>
@@ -159,9 +166,9 @@ export default function SchedulePage() {
                     )}
                   </div>
                 ))}
-                <div className={`total ${total > NOVA_SCOTIA.overtimeAfterMinutes ? "over" : ""}`}>
+                <div className={`total ${total > rules.overtimeAfterMinutes ? "over" : ""}`}>
                   {formatHours(total)}
-                  {total > NOVA_SCOTIA.overtimeAfterMinutes && <div>Overtime</div>}
+                  {total > rules.overtimeAfterMinutes && <div>Overtime</div>}
                 </div>
               </Row>
             );
