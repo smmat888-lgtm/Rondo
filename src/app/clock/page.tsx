@@ -62,10 +62,19 @@ export default function ClockPage() {
     api<{ venue: { timezone: string }; staff: StaffLite[] }>("/api/staff")
       .then((r) => {
         setTz(r.venue.timezone);
-        setStaff(r.staff);
+        // Punches still waiting on this device aren't on the server yet (or the list came
+        // from the offline copy), so apply them on top: the right buttons show for each person.
+        const local = new Map<string, StaffLite["state"]>();
+        for (const q of queue?.pending() ?? []) local.set(q.staffId, AFTER[q.type]);
+        setStaff(r.staff.map((s) => (local.has(s.id) ? { ...s, state: local.get(s.id)! } : s)));
       })
       .catch(() => setOnline(false));
     setOnline(navigator.onLine);
+    // Lets this page open with no connection next time (public/sw.js). Production only:
+    // in `npm run dev` a cached page would hide code changes.
+    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
     setPending(queue?.pending().length ?? 0);
     flush();
     const up = () => {

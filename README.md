@@ -9,7 +9,7 @@ replacement) comes later.
 | Screen | What it does |
 | --- | --- |
 | **Schedule** (`/schedule`) | Week grid, staff down the side, days across. Add a shift with +, remove with ×. Shifts past midnight are handled. Anyone scheduled over 48 hours in the week is highlighted (Nova Scotia overtime line). |
-| **Time clock** (`/clock`) | Kiosk for a bar tablet or phone. Tap name, enter 4-digit PIN, clock in / start break / end break / clock out. Every punch shows a receipt code. If the Wi-Fi is down, the punch is saved on the device and sent when the connection is back, with the original tap time. |
+| **Time clock** (`/clock`) | Kiosk for a bar tablet or phone. Tap name, enter 4-digit PIN, clock in / start break / end break / clock out. Every punch shows a receipt code. If the Wi-Fi is down, the punch is saved on the device and sent when the connection is back, with the original tap time. After one visit online, the page itself also opens with no connection (a service worker keeps a copy of the page and the staff list). |
 | **My hours** (`/me`) | Staff sign in with name + PIN and see their scheduled shifts, worked sessions, every punch with its receipt, hours, overtime, estimated pay and tips for the week. |
 | **Payroll CSV** (button on Schedule) | One row per person for the week: regular and overtime hours, regular, overtime and call-in pay, gross, tips and any warnings (missed break, below minimum wage), with a total line. Opens in Excel or Google Sheets. Names that start with = + - @ are written as text so a spreadsheet can't run them as formulas. |
 | **Tips** (`/tips`) | Manager enters the night's tip pool; Rondo splits it by hours worked across tip-eligible staff, exact to the cent. |
@@ -45,6 +45,8 @@ src/lib/hours.ts         Punches -> work sessions, break checks, flags
 src/lib/pay.ts           Weekly pay estimate: regular, overtime, call-in top-up, warnings
 src/lib/tips.ts          Tip pool split by hours, exact to the cent
 src/lib/payroll.ts       Weekly payroll rows and CSV export
+public/sw.js             Service worker: the clock page opens offline
+scripts/offline-clock-check.mjs  Browser check: open, punch and sync with no connection
 src/lib/receipt.ts       Punch receipt codes (same result on device and server)
 src/lib/offlineQueue.ts  Device-side punch queue for Wi-Fi drops
 src/lib/db.ts            Database tables and demo staff
