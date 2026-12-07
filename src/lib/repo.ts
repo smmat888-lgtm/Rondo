@@ -187,6 +187,33 @@ export function recordPunch(
   return { status: "saved", receiptCode: code, syncedLate, flag };
 }
 
+// A manager adds a punch someone forgot (most often a clock-out). It is kept
+// with a note saying which manager added it, so the staff member sees it on
+// My hours and nothing is changed silently. Original punches are never edited.
+export const MANAGER_FLAG = "Added by manager";
+
+export function addManagerPunch(
+  db: DB,
+  venue: Venue,
+  managerName: string,
+  input: { staffId: string; type: PunchType; date: string; time: string },
+  now = new Date(),
+): { receiptCode: string; clientTime: string } {
+  if (!listStaff(db, venue.id).some((s) => s.id === input.staffId)) throw new Error("Unknown staff member");
+  if (!VALID_TYPES.includes(input.type)) throw new Error("Unknown punch type");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || !/^\d{2}:\d{2}$/.test(input.time)) {
+    throw new Error("Date must be YYYY-MM-DD and times HH:MM");
+  }
+  const clientTime = zonedToUtc(input.date, input.time, venue.timezone);
+  if (Date.parse(clientTime) > now.getTime() + 5 * 60_000) throw new Error("That time is in the future");
+  const id = `mgr-${randomUUID()}`;
+  const code = receiptCode({ id, staffId: input.staffId, type: input.type, clientTime });
+  db.prepare(
+    "INSERT INTO punches (id, venue_id, staff_id, type, client_time, received_at, receipt_code, synced_late, flag) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)",
+  ).run(id, venue.id, input.staffId, input.type, clientTime, now.toISOString(), code, `${MANAGER_FLAG} ${managerName}`);
+  return { receiptCode: code, clientTime };
+}
+
 export type StoredPunch = Punch & { receiptCode: string; syncedLate: boolean; flag: string | null; receivedAt: string };
 
 export function listPunches(db: DB, staffId: string, fromUtc: string, toUtc: string): StoredPunch[] {

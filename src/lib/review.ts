@@ -3,7 +3,7 @@
 // so a person can fix them before payroll.
 
 import type { DB } from "./db";
-import { listStaff, myWeek, weekRange, type Venue } from "./repo";
+import { MANAGER_FLAG, listStaff, myWeek, weekRange, type Venue } from "./repo";
 
 export type ReviewItem = { staffId: string; name: string; when: string | null; text: string };
 
@@ -25,7 +25,7 @@ export function reviewWeek(db: DB, venue: Venue, anyDate: string, now = new Date
         add(se.start, "Still clocked in after 16 hours: probably forgot to clock out");
       }
     }
-    for (const p of w.punches) if (p.flag) add(p.clientTime, p.flag);
+    for (const p of w.punches) if (p.flag && !p.flag.startsWith(MANAGER_FLAG)) add(p.clientTime, p.flag);
     // Pay warnings not already listed above (minimum wage, missed breaks).
     for (const warn of new Set(w.pay.warnings)) if (!fromSessions.has(warn)) add(null, warn);
   }

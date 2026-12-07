@@ -12,7 +12,7 @@ replacement) comes later.
 | **Time clock** (`/clock`) | Kiosk for a bar tablet or phone. Tap name, enter 4-digit PIN, clock in / start break / end break / clock out. Every punch shows a receipt code. If the Wi-Fi is down, the punch is saved on the device and sent when the connection is back, with the original tap time. After one visit online, the page itself also opens with no connection (a service worker keeps a copy of the page and the staff list). |
 | **My hours** (`/me`) | Staff sign in with name + PIN and see their scheduled shifts, worked sessions, every punch with its receipt, hours, overtime, estimated pay and tips for the week. |
 | **Payroll CSV** (button on Schedule) | One row per person for the week: regular and overtime hours, regular, overtime and call-in pay, gross, tips and any warnings (missed break, below minimum wage), with a total line. Opens in Excel or Google Sheets. Names that start with = + - @ are written as text so a spreadsheet can't run them as formulas. |
-| **Needs a look** (Schedule, managers) | One list per week of everything odd: forgotten clock-outs (still in after 16 hours), punches with no clock-in, breaks started twice, punches synced very late or from a wrong device clock, missed 30-minute breaks, and pay below minimum wage. It's where the punches Rondo never throws away come up for a person to fix before payroll. |
+| **Needs a look** (Schedule, managers) | One list per week of everything odd: forgotten clock-outs (still in after 16 hours), punches with no clock-in, breaks started twice, punches synced very late or from a wrong device clock, missed 30-minute breaks, and pay below minimum wage. It's where the punches Rondo never throws away come up for a person to fix before payroll. **Add punch** next to an item lets the manager add the missing punch, such as a forgotten clock-out. The staff member sees it on My hours marked "Added by manager (name)". Original punches are never edited or deleted. |
 | **Days off** (My hours + Schedule) | Staff ask for a day off (with an optional reason) on My hours and can cancel it. The schedule shows "Day off" on that day, and a manager who books them anyway sees a warning first. It's a request, not a block. |
 | **Tips** (`/tips`) | Manager enters the night's tip pool; Rondo splits it by hours worked across tip-eligible staff, exact to the cent. |
 
@@ -29,7 +29,7 @@ You need [Node.js](https://nodejs.org) 22.13 or newer (free).
 ```bash
 npm install
 npm run dev        # open http://localhost:3000
-npm test           # 50 tests: pay rules (NS + QC), tips, punches, offline queue, payroll export, manager sign-in, EN/FR text
+npm test           # 52 tests: pay rules (NS + QC), tips, punches, offline queue, payroll export, manager sign-in, EN/FR text
 ```
 
 Data is stored in `data/rondo.db` (a single SQLite file). Delete that file to

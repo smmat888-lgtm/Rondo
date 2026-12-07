@@ -38,3 +38,29 @@ describe("needs a look (manager review)", () => {
     expect(texts.filter((t) => t === "Missing clock-out")).toHaveLength(1);
   });
 });
+
+describe("manager adds a forgotten punch", () => {
+  it("closes the open session, is labelled with the manager's name and leaves the list", () => {
+    const venue = repo.getVenue(db, DEMO_VENUE);
+    punch("m1", "staff-maria", "in", "2026-12-08T20:00:00Z", "2026-12-08T20:00:00Z");
+    const now = new Date("2026-12-10T15:00:00Z");
+    expect(reviewWeek(db, venue, "2026-12-07", now).some((i) => i.staffId === "staff-maria")).toBe(true);
+    // 20:00 UTC = 16:00 Halifax; clock-out at 23:30 Halifax
+    const r = repo.addManagerPunch(db, venue, "Ava Chen", { staffId: "staff-maria", type: "out", date: "2026-12-08", time: "23:30" }, now);
+    expect(r.receiptCode).toMatch(/^[2-9A-Z]{4}-[2-9A-Z]{4}$/);
+    const w = repo.myWeek(db, venue, "staff-maria", "2026-12-07");
+    expect(w.sessions[0].end).toBe("2026-12-09T03:30:00.000Z");
+    expect(w.sessions[0].paidMinutes).toBe(450);
+    expect(w.punches.at(-1)?.flag).toBe("Added by manager Ava Chen");
+    expect(reviewWeek(db, venue, "2026-12-07", now).filter((i) => i.staffId === "staff-maria").map((i) => i.text))
+      .toEqual(["Worked 7.5h in a row without a 30-min break"]);
+  });
+
+  it("refuses times in the future and bad input", () => {
+    const venue = repo.getVenue(db, DEMO_VENUE);
+    const now = new Date("2026-12-10T15:00:00Z");
+    expect(() => repo.addManagerPunch(db, venue, "Ava", { staffId: "staff-maria", type: "out", date: "2026-12-11", time: "10:00" }, now)).toThrow(/future/);
+    expect(() => repo.addManagerPunch(db, venue, "Ava", { staffId: "staff-maria", type: "lunch" as never, date: "2026-12-09", time: "10:00" }, now)).toThrow(/type/);
+    expect(() => repo.addManagerPunch(db, venue, "Ava", { staffId: "x", type: "out", date: "2026-12-09", time: "10:00" }, now)).toThrow(/Unknown staff/);
+  });
+});

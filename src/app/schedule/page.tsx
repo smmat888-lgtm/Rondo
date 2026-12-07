@@ -6,6 +6,7 @@ import { addDays, formatHours, minutesBetween } from "@/lib/time";
 import { NOVA_SCOTIA, rulesFor, type ProvinceRules } from "@/lib/rules";
 import ManagerBar from "../ManagerBar";
 import { useLang } from "@/lib/i18n";
+import type { PunchType } from "@/lib/hours";
 
 type Shift = { id: string; staffId: string; role: string; startAt: string; endAt: string; note: string | null };
 type Week = {
@@ -26,6 +27,9 @@ export default function SchedulePage() {
   const [error, setError] = useState<string | null>(null);
   const [isManager, setIsManager] = useState(false);
   const [rules, setRules] = useState<ProvinceRules>(NOVA_SCOTIA);
+  const [fix, setFix] = useState<{ i: number; staffId: string; type: PunchType; date: string; time: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [reviewTick, setReviewTick] = useState(0);
   const [review, setReview] = useState<{ staffId: string; name: string; when: string | null; text: string }[] | null>(null);
 
   const load = useCallback(async (date: string | null) => {
@@ -52,7 +56,20 @@ export default function SchedulePage() {
     api<{ items: NonNullable<typeof review> }>(`/api/review?week=${week.weekStart}`)
       .then((r) => setReview(r.items))
       .catch(() => setReview(null));
-  }, [isManager, week]);
+  }, [isManager, week, reviewTick]);
+
+  async function addFix() {
+    if (!fix) return;
+    try {
+      await api("/api/punches/manager", { method: "POST", body: JSON.stringify(fix) });
+      setNotice(t("review.added", { name: name(fix.staffId) }));
+      setFix(null);
+      setError(null);
+      setReviewTick((n) => n + 1);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
 
   async function save() {
     if (!draft) return;
@@ -114,6 +131,11 @@ export default function SchedulePage() {
         )}
       </div>
       {error && <div className="banner bad">{server(error)}</div>}
+      {notice && (
+        <div className="banner ok" onClick={() => setNotice(null)}>
+          {notice}
+        </div>
+      )}
       {review && (
         <div className="card" style={{ marginBottom: 14 }}>
           <b>{t("review.title", { n: review.length })}</b>
@@ -128,7 +150,51 @@ export default function SchedulePage() {
                     <tr key={i}>
                       <td>{r.name}</td>
                       <td>{r.when ? `${dayLabel(dateIn(r.when, tz), lang)} ${timeIn(r.when, tz, lang)}` : ""}</td>
-                      <td>{server(r.text)}</td>
+                      <td>
+                        {server(r.text)}
+                        {fix?.i === i && (
+                          <form
+                            className="row"
+                            style={{ marginTop: 6 }}
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              addFix();
+                            }}
+                          >
+                            <select value={fix.type} onChange={(e) => setFix({ ...fix, type: e.target.value as PunchType })}>
+                              {(["in", "break_start", "break_end", "out"] as PunchType[]).map((p) => (
+                                <option key={p} value={p}>
+                                  {t(`punch.${p}`)}
+                                </option>
+                              ))}
+                            </select>
+                            <input type="date" value={fix.date} onChange={(e) => setFix({ ...fix, date: e.target.value })} required />
+                            <input type="time" value={fix.time} onChange={(e) => setFix({ ...fix, time: e.target.value })} required />
+                            <button className="btn">{t("review.add")}</button>
+                            <button type="button" className="btn ghost" onClick={() => setFix(null)}>
+                              {t("common.cancel")}
+                            </button>
+                          </form>
+                        )}
+                      </td>
+                      <td>
+                        {r.when && fix?.i !== i && (
+                          <button
+                            className="btn ghost"
+                            onClick={() =>
+                              setFix({
+                                i,
+                                staffId: r.staffId,
+                                type: /no clock-in/.test(r.text) ? "in" : /Break started twice/.test(r.text) ? "break_end" : "out",
+                                date: dateIn(r.when!, tz),
+                                time: "",
+                              })
+                            }
+                          >
+                            {t("review.fix")}
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
