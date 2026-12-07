@@ -139,6 +139,13 @@ export default function StaffPage() {
             </tbody>
           </table>
 
+          <p style={{ marginTop: 14 }}>
+            <a className="btn ghost" href="/api/backup" download>
+              {t("staff.backup")}
+            </a>{" "}
+            <span className="muted">{t("staff.backupHelp")}</span>
+          </p>
+
           <h2>{t("staff.add")}</h2>
           <form
             className="row"
