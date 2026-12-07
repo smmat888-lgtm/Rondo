@@ -26,6 +26,7 @@ export default function SchedulePage() {
   const [error, setError] = useState<string | null>(null);
   const [isManager, setIsManager] = useState(false);
   const [rules, setRules] = useState<ProvinceRules>(NOVA_SCOTIA);
+  const [review, setReview] = useState<{ staffId: string; name: string; when: string | null; text: string }[] | null>(null);
 
   const load = useCallback(async (date: string | null) => {
     const q = date ? `?week=${date}` : "";
@@ -46,6 +47,12 @@ export default function SchedulePage() {
   useEffect(() => {
     load(anchor).catch((e) => setError(e.message));
   }, [anchor, load]);
+  useEffect(() => {
+    if (!isManager || !week) return setReview(null);
+    api<{ items: NonNullable<typeof review> }>(`/api/review?week=${week.weekStart}`)
+      .then((r) => setReview(r.items))
+      .catch(() => setReview(null));
+  }, [isManager, week]);
 
   async function save() {
     if (!draft) return;
@@ -107,6 +114,29 @@ export default function SchedulePage() {
         )}
       </div>
       {error && <div className="banner bad">{server(error)}</div>}
+      {review && (
+        <div className="card" style={{ marginBottom: 14 }}>
+          <b>{t("review.title", { n: review.length })}</b>
+          {review.length === 0 ? (
+            <p className="muted">{t("review.none")}</p>
+          ) : (
+            <>
+              <p className="muted">{t("review.help")}</p>
+              <table>
+                <tbody>
+                  {review.map((r, i) => (
+                    <tr key={i}>
+                      <td>{r.name}</td>
+                      <td>{r.when ? `${dayLabel(dateIn(r.when, tz), lang)} ${timeIn(r.when, tz, lang)}` : ""}</td>
+                      <td>{server(r.text)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </div>
+      )}
 
       {draft && (
         <div className="card" style={{ marginBottom: 14 }}>
