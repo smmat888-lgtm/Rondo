@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { api, dateIn, dayLabel, timeIn, type StaffLite } from "@/lib/client";
-import { label, type PunchType } from "@/lib/hours";
+import { type PunchType } from "@/lib/hours";
+import { useLang } from "@/lib/i18n";
 import { addDays, formatHours, formatMoney } from "@/lib/time";
 
 type Session = { start: string; end: string | null; paidMinutes: number; flags: string[]; breaks: { start: string; end: string | null }[] };
 type Week = {
   timezone: string;
+  overtimeAfterHours: number;
   week: string[];
   staff: { name: string; role: string; hourlyRateCents: number };
   shifts: { id: string; startAt: string; endAt: string }[];
@@ -26,6 +28,7 @@ type Week = {
 };
 
 export default function MyHoursPage() {
+  const { t, lang, punch, server } = useLang();
   const [staff, setStaff] = useState<StaffLite[]>([]);
   const [staffId, setStaffId] = useState("");
   const [pin, setPin] = useState("");
@@ -50,9 +53,9 @@ export default function MyHoursPage() {
   if (!data) {
     return (
       <>
-        <h1>My hours</h1>
-        <p className="sub">See your shifts, every punch with its receipt, your hours and your tips.</p>
-        {error && <div className="banner bad">{error}</div>}
+        <h1>{t("me.title")}</h1>
+        <p className="sub">{t("me.lead")}</p>
+        {error && <div className="banner bad">{server(error)}</div>}
         <form
           className="card row"
           style={{ maxWidth: 560 }}
@@ -62,9 +65,9 @@ export default function MyHoursPage() {
           }}
         >
           <label>
-            Name
+            {t("common.name")}
             <select value={staffId} onChange={(e) => setStaffId(e.target.value)} required>
-              <option value="">Choose...</option>
+              <option value="">{t("common.choose")}</option>
               {staff.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -73,10 +76,10 @@ export default function MyHoursPage() {
             </select>
           </label>
           <label>
-            PIN
+            {t("common.pin")}
             <input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value)} required />
           </label>
-          <button className="btn">Show my hours</button>
+          <button className="btn">{t("me.show")}</button>
         </form>
       </>
     );
@@ -88,50 +91,51 @@ export default function MyHoursPage() {
     <>
       <h1>{data.staff.name}</h1>
       <p className="sub">
-        Week of {dayLabel(weekStart)} · {data.staff.role} · {formatMoney(data.staff.hourlyRateCents)}/h
+        {t("me.weekOf", { day: dayLabel(weekStart, lang) })} · {data.staff.role} ·{" "}
+        {formatMoney(data.staff.hourlyRateCents, lang)}/h
       </p>
       <div className="row" style={{ marginBottom: 14 }}>
         <button className="btn ghost" onClick={() => load(addDays(anchor ?? weekStart, -7))}>
-          Previous week
+          {t("common.prevWeek")}
         </button>
         <button className="btn ghost" onClick={() => load(undefined)}>
-          This week
+          {t("common.thisWeek")}
         </button>
         <button className="btn ghost" onClick={() => load(addDays(anchor ?? weekStart, 7))}>
-          Next week
+          {t("common.nextWeek")}
         </button>
         <button className="btn ghost" onClick={() => { setData(null); setPin(""); }}>
-          Sign out
+          {t("common.signOut")}
         </button>
       </div>
 
       <div className="cards">
-        <Stat k="Hours worked" v={formatHours(data.pay.paidMinutes)} />
-        <Stat k="Overtime (past 48h)" v={formatHours(data.pay.overtimeMinutes)} />
-        <Stat k="Estimated pay" v={formatMoney(data.pay.grossCents)} />
-        <Stat k="Tips" v={formatMoney(data.tipsCents)} />
+        <Stat k={t("me.hoursWorked")} v={formatHours(data.pay.paidMinutes, lang)} />
+        <Stat k={t("me.overtime", { h: data.overtimeAfterHours })} v={formatHours(data.pay.overtimeMinutes, lang)} />
+        <Stat k={t("me.estPay")} v={formatMoney(data.pay.grossCents, lang)} />
+        <Stat k={t("me.tips")} v={formatMoney(data.tipsCents, lang)} />
       </div>
       {data.pay.callInTopUpCents > 0 && (
-        <p className="muted">Includes {formatMoney(data.pay.callInTopUpCents)} for the 3-hour minimum on a short shift.</p>
+        <p className="muted">{t("me.callIn", { amount: formatMoney(data.pay.callInTopUpCents, lang) })}</p>
       )}
-      <p className="muted">Estimate before deductions. Your pay stub from the employer is the official record.</p>
+      <p className="muted">{t("me.estimate")}</p>
       {data.pay.warnings.map((w, i) => (
         <div key={i} className="banner">
-          {w}
+          {server(w)}
         </div>
       ))}
 
-      <h2>Scheduled</h2>
+      <h2>{t("me.scheduled")}</h2>
       {data.shifts.length === 0 ? (
-        <p className="muted">No shifts scheduled this week.</p>
+        <p className="muted">{t("me.noShifts")}</p>
       ) : (
         <table>
           <tbody>
             {data.shifts.map((s) => (
               <tr key={s.id}>
-                <td>{dayLabel(dateIn(s.startAt, tz))}</td>
+                <td>{dayLabel(dateIn(s.startAt, tz), lang)}</td>
                 <td>
-                  {timeIn(s.startAt, tz)} to {timeIn(s.endAt, tz)}
+                  {timeIn(s.startAt, tz, lang)} {t("common.to")} {timeIn(s.endAt, tz, lang)}
                 </td>
               </tr>
             ))}
@@ -139,32 +143,32 @@ export default function MyHoursPage() {
         </table>
       )}
 
-      <h2>Worked</h2>
+      <h2>{t("me.worked")}</h2>
       {data.sessions.length === 0 ? (
-        <p className="muted">No punches this week.</p>
+        <p className="muted">{t("me.noPunches")}</p>
       ) : (
         <table>
           <thead>
             <tr>
-              <th>Day</th>
-              <th>In</th>
-              <th>Out</th>
-              <th>Breaks</th>
-              <th>Paid</th>
+              <th>{t("me.day")}</th>
+              <th>{t("me.in")}</th>
+              <th>{t("me.out")}</th>
+              <th>{t("me.breaks")}</th>
+              <th>{t("me.paid")}</th>
             </tr>
           </thead>
           <tbody>
             {data.sessions.map((s, i) => (
               <tr key={i}>
-                <td>{dayLabel(dateIn(s.start, tz))}</td>
-                <td>{timeIn(s.start, tz)}</td>
-                <td>{s.end ? timeIn(s.end, tz) : <span className="tag on">On the clock</span>}</td>
-                <td>{s.breaks.length || "None"}</td>
+                <td>{dayLabel(dateIn(s.start, tz), lang)}</td>
+                <td>{timeIn(s.start, tz, lang)}</td>
+                <td>{s.end ? timeIn(s.end, tz, lang) : <span className="tag on">{t("state.on")}</span>}</td>
+                <td>{s.breaks.length || t("me.none")}</td>
                 <td>
-                  {formatHours(s.paidMinutes)}
+                  {formatHours(s.paidMinutes, lang)}
                   {s.flags.map((f) => (
                     <div key={f} className="warn">
-                      {f}
+                      {server(f)}
                     </div>
                   ))}
                 </td>
@@ -174,13 +178,13 @@ export default function MyHoursPage() {
         </table>
       )}
 
-      <h2>Punch receipts</h2>
+      <h2>{t("me.receipts")}</h2>
       <table>
         <thead>
           <tr>
-            <th>When</th>
-            <th>Punch</th>
-            <th>Receipt</th>
+            <th>{t("me.when")}</th>
+            <th>{t("me.punch")}</th>
+            <th>{t("me.receipt")}</th>
             <th></th>
           </tr>
         </thead>
@@ -188,13 +192,13 @@ export default function MyHoursPage() {
           {data.punches.map((p) => (
             <tr key={p.id}>
               <td>
-                {dayLabel(dateIn(p.clientTime, tz))} {timeIn(p.clientTime, tz)}
+                {dayLabel(dateIn(p.clientTime, tz), lang)} {timeIn(p.clientTime, tz, lang)}
               </td>
-              <td>{label(p.type)}</td>
+              <td>{punch(p.type)}</td>
               <td className="code">{p.receiptCode}</td>
               <td>
-                {p.syncedLate && <span className="tag late">Sent after reconnecting</span>}
-                {p.flag && <div className="warn">{p.flag}</div>}
+                {p.syncedLate && <span className="tag late">{t("me.late")}</span>}
+                {p.flag && <div className="warn">{server(p.flag)}</div>}
               </td>
             </tr>
           ))}

@@ -14,6 +14,8 @@ replacement) comes later.
 | **Payroll CSV** (button on Schedule) | One row per person for the week: regular and overtime hours, regular, overtime and call-in pay, gross, tips and any warnings (missed break, below minimum wage), with a total line. Opens in Excel or Google Sheets. Names that start with = + - @ are written as text so a spreadsheet can't run them as formulas. |
 | **Tips** (`/tips`) | Manager enters the night's tip pool; Rondo splits it by hours worked across tip-eligible staff, exact to the cent. |
 
+**English and French.** Every screen is in English and French (Quebec). It follows the browser's language, and the button at the top right switches it (remembered on that device). The French is a first draft: have a native Quebec French speaker check `src/lib/i18n.ts` before a Montreal pilot. Under Quebec's language law, staff screens there have to be available in French.
+
 The demo bar comes with sample staff and two weeks of shifts and punches. **Every demo PIN is `1234`.**
 
 **Manager sign-in:** changing the schedule, saving a tip pool and downloading payroll need a manager. Sign in on the Schedule or Tips page with a staff member whose role is Manager (demo: Ava Chen, PIN 1234). Anyone can still view the schedule and tips, and the time clock needs no manager. The session lasts 12 hours. Five wrong PINs lock that manager out for 15 minutes. On a real server, set `RONDO_SECRET` to a long random string. Without it, everyone is signed out whenever the server restarts.
@@ -25,7 +27,7 @@ You need [Node.js](https://nodejs.org) 22.13 or newer (free).
 ```bash
 npm install
 npm run dev        # open http://localhost:3000
-npm test           # 40 tests: pay rules (NS + QC), tips, punches, offline queue, payroll export, manager sign-in
+npm test           # 43 tests: pay rules (NS + QC), tips, punches, offline queue, payroll export, manager sign-in, EN/FR text
 ```
 
 Data is stored in `data/rondo.db` (a single SQLite file). Delete that file to
@@ -48,6 +50,7 @@ src/lib/pay.ts           Weekly pay estimate: regular, overtime, call-in top-up,
 src/lib/tips.ts          Tip pool split by hours, exact to the cent
 src/lib/payroll.ts       Weekly payroll rows and CSV export
 src/lib/managerAuth.ts   Manager sign-in: signed 12-hour cookie, PIN lockout
+src/lib/i18n.ts          English and French text for every screen
 public/sw.js             Service worker: the clock page opens offline
 scripts/offline-clock-check.mjs  Browser check: open, punch and sync with no connection
 src/lib/receipt.ts       Punch receipt codes (same result on device and server)
@@ -63,7 +66,7 @@ tests/                   Automated tests
 
 More than one venue, and real accounts (managers sign in with their 4-digit
 clock PIN for now; no passwords or email sign-in), shift swaps and
-availability, notifications, French. See the technical spec PDF for the order.
+availability, notifications. See the technical spec PDF for the order.
 
 ## Important
 

@@ -52,12 +52,13 @@ export function minutesBetween(a: string, b: string): number {
   return Math.round((Date.parse(b) - Date.parse(a)) / 60000);
 }
 
-export function formatHours(minutes: number): string {
+export function formatHours(minutes: number, lang: "en" | "fr" = "en"): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
+  if (lang === "fr") return `${h} h${m ? ` ${String(m).padStart(2, "0")}` : ""}`;
   return `${h}h${m ? ` ${String(m).padStart(2, "0")}m` : ""}`;
 }
 
-export function formatMoney(cents: number): string {
-  return new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD" }).format(cents / 100);
+export function formatMoney(cents: number, lang: "en" | "fr" = "en"): string {
+  return new Intl.NumberFormat(lang === "fr" ? "fr-CA" : "en-CA", { style: "currency", currency: "CAD" }).format(cents / 100);
 }

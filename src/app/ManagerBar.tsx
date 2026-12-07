@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { api, type StaffLite } from "@/lib/client";
+import { useLang } from "@/lib/i18n";
 
 type Mgr = { id: string; name: string } | null;
 
 // Sign-in strip for manager-only actions (schedule changes, tip pools, payroll).
 // Staff can still look at the schedule and tips without signing in.
 export default function ManagerBar({ onChange }: { onChange?: (m: Mgr) => void }) {
+  const { t, server } = useLang();
   const [mgr, setMgr] = useState<Mgr | undefined>(undefined);
   const [managers, setManagers] = useState<StaffLite[]>([]);
   const [staffId, setStaffId] = useState("");
@@ -56,9 +58,9 @@ export default function ManagerBar({ onChange }: { onChange?: (m: Mgr) => void }
     return (
       <div className="status" style={{ marginBottom: 14 }}>
         <span className="dot" />
-        Signed in as {mgr.name} (manager)
+        {t("mgr.signedIn", { name: mgr.name })}
         <button className="btn ghost" onClick={signOut} style={{ marginLeft: 10 }}>
-          Sign out
+          {t("common.signOut")}
         </button>
       </div>
     );
@@ -72,9 +74,9 @@ export default function ManagerBar({ onChange }: { onChange?: (m: Mgr) => void }
         signIn();
       }}
     >
-      <span className="muted">Managers sign in to make changes:</span>
+      <span className="muted">{t("mgr.prompt")}</span>
       <label>
-        Manager
+        {t("mgr.manager")}
         <select value={staffId} onChange={(e) => setStaffId(e.target.value)}>
           {managers.map((m) => (
             <option key={m.id} value={m.id}>
@@ -84,7 +86,7 @@ export default function ManagerBar({ onChange }: { onChange?: (m: Mgr) => void }
         </select>
       </label>
       <label>
-        PIN
+        {t("common.pin")}
         <input
           type="password"
           inputMode="numeric"
@@ -96,9 +98,9 @@ export default function ManagerBar({ onChange }: { onChange?: (m: Mgr) => void }
         />
       </label>
       <button className="btn" type="submit" disabled={pin.length !== 4 || !staffId}>
-        Sign in
+        {t("mgr.signIn")}
       </button>
-      {error && <span className="tag late">{error}</span>}
+      {error && <span className="tag late">{server(error)}</span>}
     </form>
   );
 }

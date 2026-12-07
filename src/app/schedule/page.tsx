@@ -5,12 +5,14 @@ import { api, dayLabel, timeIn, dateIn, type StaffLite } from "@/lib/client";
 import { addDays, formatHours, minutesBetween } from "@/lib/time";
 import { NOVA_SCOTIA, rulesFor, type ProvinceRules } from "@/lib/rules";
 import ManagerBar from "../ManagerBar";
+import { useLang } from "@/lib/i18n";
 
 type Shift = { id: string; staffId: string; role: string; startAt: string; endAt: string; note: string | null };
 type Week = { weekStart: string; days: string[]; shifts: Shift[] };
 type Draft = { staffId: string; date: string; start: string; end: string };
 
 export default function SchedulePage() {
+  const { t, lang, server } = useLang();
   const [tz, setTz] = useState("America/Halifax");
   const [staff, setStaff] = useState<StaffLite[]>([]);
   const [anchor, setAnchor] = useState<string | null>(null);
@@ -62,76 +64,78 @@ export default function SchedulePage() {
     }
   }
 
-  if (!week) return <p className="muted">Loading schedule...</p>;
+  if (!week) return <p className="muted">{t("schedule.loading")}</p>;
   const today = dateIn(new Date().toISOString(), tz);
   const shiftsOn = (staffId: string, day: string) =>
     week.shifts.filter((s) => s.staffId === staffId && dateIn(s.startAt, tz) === day);
   const weekMinutes = (staffId: string) =>
-    week.shifts.filter((s) => s.staffId === staffId).reduce((t, s) => t + minutesBetween(s.startAt, s.endAt), 0);
+    week.shifts.filter((s) => s.staffId === staffId).reduce((sum, s) => sum + minutesBetween(s.startAt, s.endAt), 0);
   const name = (id: string) => staff.find((s) => s.id === id)?.name ?? "";
 
   return (
     <>
-      <h1>Schedule</h1>
+      <h1>{t("schedule.title")}</h1>
       <p className="sub">
-        Week of {dayLabel(week.weekStart)}. Managers: hover a day and press + to add a shift. Anyone scheduled past{" "}
-        {rules.overtimeAfterMinutes / 60} hours is highlighted, because overtime starts there in{" "}
-        {rules.province === "QC" ? "Quebec" : "Nova Scotia"}.
+        {t("schedule.lead", {
+          day: dayLabel(week.weekStart, lang),
+          h: rules.overtimeAfterMinutes / 60,
+          province: t(rules.province === "QC" ? "province.QC" : "province.NS"),
+        })}
       </p>
       <ManagerBar onChange={(m) => setIsManager(!!m)} />
       <div className="row" style={{ marginBottom: 14 }}>
         <button className="btn ghost" onClick={() => setAnchor(addDays(week.weekStart, -7))}>
-          Previous week
+          {t("common.prevWeek")}
         </button>
         <button className="btn ghost" onClick={() => setAnchor(null)}>
-          This week
+          {t("common.thisWeek")}
         </button>
         <button className="btn ghost" onClick={() => setAnchor(addDays(week.weekStart, 7))}>
-          Next week
+          {t("common.nextWeek")}
         </button>
         {isManager && (
           <a className="btn ghost" href={`/api/payroll?week=${week.weekStart}&format=csv`} download>
-            Payroll CSV (hours worked)
+            {t("schedule.payroll")}
           </a>
         )}
       </div>
-      {error && <div className="banner bad">{error}</div>}
+      {error && <div className="banner bad">{server(error)}</div>}
 
       {draft && (
         <div className="card" style={{ marginBottom: 14 }}>
           <div className="row">
             <div>
               <b>{name(draft.staffId)}</b>
-              <div className="muted">{dayLabel(draft.date)}</div>
+              <div className="muted">{dayLabel(draft.date, lang)}</div>
             </div>
             <label>
-              Start
+              {t("schedule.start")}
               <input type="time" value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} />
             </label>
             <label>
-              End
+              {t("schedule.end")}
               <input type="time" value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} />
             </label>
             <button className="btn" onClick={save}>
-              Add shift
+              {t("schedule.addShift")}
             </button>
             <button className="btn ghost" onClick={() => setDraft(null)}>
-              Cancel
+              {t("common.cancel")}
             </button>
           </div>
-          {draft.end < draft.start && <p className="muted">Ends after midnight, on the next day.</p>}
+          {draft.end < draft.start && <p className="muted">{t("schedule.overnight")}</p>}
         </div>
       )}
 
       <div className="grid-wrap">
         <div className="grid">
-          <div className="head">Staff</div>
+          <div className="head">{t("schedule.staff")}</div>
           {week.days.map((d) => (
             <div key={d} className={`head ${d === today ? "today" : ""}`}>
-              {dayLabel(d)}
+              {dayLabel(d, lang)}
             </div>
           ))}
-          <div className="head">Week</div>
+          <div className="head">{t("schedule.week")}</div>
 
           {staff.map((s) => {
             const total = weekMinutes(s.id);
@@ -146,10 +150,10 @@ export default function SchedulePage() {
                     {shiftsOn(s.id, d).map((sh) => (
                       <div key={sh.id} className="chip">
                         <span>
-                          {timeIn(sh.startAt, tz)} to {timeIn(sh.endAt, tz)}
+                          {timeIn(sh.startAt, tz, lang)} {t("common.to")} {timeIn(sh.endAt, tz, lang)}
                         </span>
                         {isManager && (
-                          <button aria-label="Remove shift" onClick={() => remove(sh.id)}>
+                          <button aria-label={t("schedule.remove")} onClick={() => remove(sh.id)}>
                             ×
                           </button>
                         )}
@@ -158,7 +162,7 @@ export default function SchedulePage() {
                     {isManager && (
                       <button
                         className="add"
-                        aria-label={`Add shift for ${s.name} on ${dayLabel(d)}`}
+                        aria-label={t("schedule.addFor", { name: s.name, day: dayLabel(d, lang) })}
                         onClick={() => setDraft({ staffId: s.id, date: d, start: "17:00", end: "23:00" })}
                       >
                         +
@@ -167,8 +171,8 @@ export default function SchedulePage() {
                   </div>
                 ))}
                 <div className={`total ${total > rules.overtimeAfterMinutes ? "over" : ""}`}>
-                  {formatHours(total)}
-                  {total > rules.overtimeAfterMinutes && <div>Overtime</div>}
+                  {formatHours(total, lang)}
+                  {total > rules.overtimeAfterMinutes && <div>{t("schedule.overtime")}</div>}
                 </div>
               </Row>
             );

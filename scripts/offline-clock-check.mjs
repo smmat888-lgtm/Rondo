@@ -21,7 +21,7 @@ log("   status line:", (await page.locator(".status").innerText()).trim());
 // punch offline: tap a name, PIN 1234, first action
 await page.locator(".staff-pick button").first().click();
 for (const d of "1234") await page.getByRole("button", { name: d, exact: true }).click();
-const action = page.locator("button.btn").first();
+const action = page.locator("button.btn.big").first();
 log("   action offered:", (await action.innerText()).trim());
 await action.click();
 await page.waitForTimeout(800);
