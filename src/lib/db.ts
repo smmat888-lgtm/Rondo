@@ -60,6 +60,14 @@ CREATE TABLE IF NOT EXISTS tip_pools (
   created_at TEXT NOT NULL,
   UNIQUE (venue_id, business_date)
 );
+CREATE TABLE IF NOT EXISTS availability (
+  staff_id TEXT NOT NULL REFERENCES staff(id),
+  weekday INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+  available INTEGER NOT NULL,
+  from_time TEXT,
+  to_time TEXT,
+  PRIMARY KEY (staff_id, weekday)
+);
 CREATE TABLE IF NOT EXISTS time_off (
   staff_id TEXT NOT NULL REFERENCES staff(id),
   venue_id TEXT NOT NULL REFERENCES venues(id),
