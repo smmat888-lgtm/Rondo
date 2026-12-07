@@ -24,7 +24,19 @@ import {
 } from "./compliance";
 import type { DB } from "./db";
 import { notify } from "./notify";
-import { getShift, insertShift, isPublished, listShifts, listStaff, weekRange, type Shift, type Venue } from "./repo";
+import {
+  cancelTimeOff,
+  getShift,
+  insertShift,
+  isPublished,
+  listShifts,
+  listStaff,
+  listTimeOff,
+  requestTimeOff,
+  weekRange,
+  type Shift,
+  type Venue,
+} from "./repo";
 import { rulesFor } from "./rules";
 import { addDays, localParts, zonedToUtc } from "./time";
 
@@ -60,28 +72,32 @@ export function setAvailability(db: DB, staffId: string, windows: { dow: number;
   }
 }
 
-export function listTimeOff(db: DB, staffId: string): { date: string; reason: string | null }[] {
-  const rows = db.prepare("SELECT * FROM time_off WHERE staff_id = ? ORDER BY date").all(staffId) as Row[];
-  return rows.map((r) => ({ date: str(r.date), reason: r.reason == null ? null : str(r.reason) }));
-}
-
-export function setTimeOff(db: DB, staffId: string, date: string, on: boolean, reason?: string) {
-  if (!DATE.test(date)) throw new Error("Date must be YYYY-MM-DD");
-  if (on) db.prepare("INSERT OR REPLACE INTO time_off (staff_id, date, reason) VALUES (?, ?, ?)").run(staffId, date, reason ?? null);
-  else db.prepare("DELETE FROM time_off WHERE staff_id = ? AND date = ?").run(staffId, date);
+// Days off live in the time_off table that repo.ts owns (staff ask on My hours).
+// The auto-scheduler skips those days; the rule check warns before publishing.
+export function setTimeOff(db: DB, venue: Venue, staffId: string, date: string, on: boolean, reason?: string, now = new Date()) {
+  if (on) requestTimeOff(db, venue, staffId, date, reason, now);
+  else cancelTimeOff(db, venue.id, staffId, date);
 }
 
 // ---------- Shared context ----------
 
 function planStaff(db: DB, venueId: string): PlanStaff[] {
-  return listStaff(db, venueId).map(({ id, name, role, hourlyRateCents, maxWeekMinutes }) => ({ id, name, role, hourlyRateCents, maxWeekMinutes }));
+  return listStaff(db, venueId).map(({ id, name, role, hourlyRateCents, maxWeekMinutes, tipEligible }) => ({
+    id,
+    name,
+    role,
+    hourlyRateCents,
+    maxWeekMinutes,
+    tipEligible,
+  }));
 }
 
 function contextFor(db: DB, venue: Venue, weekStart: string): Context {
   const range = weekRange(venue, weekStart);
   const staffIds = listStaff(db, venue.id).map((s) => s.id);
   const availability = staffIds.flatMap((id) => getAvailability(db, id));
-  const timeOff: TimeOff[] = staffIds.flatMap((id) => listTimeOff(db, id).map((t) => ({ staffId: id, date: t.date })));
+  // One day either side so overnight shifts and the venue's local dates are covered.
+  const timeOff: TimeOff[] = listTimeOff(db, venue.id, addDays(range.start, -1), addDays(range.start, 8)).map((t) => ({ staffId: t.staffId, date: t.date }));
   return { rules: rulesFor(venue.province), tz: venue.timezone, weekFromUtc: range.fromUtc, weekToUtc: range.toUtc, availability, timeOff };
 }
 

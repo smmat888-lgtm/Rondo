@@ -6,7 +6,7 @@ import { DEMO_VENUE, openDb, seedDemo, type DB } from "../src/lib/db";
 import { seedDemoActivity } from "../src/lib/demo";
 import { flushEmail, listNotifications } from "../src/lib/notify";
 import * as repo from "../src/lib/repo";
-import { NOVA_SCOTIA } from "../src/lib/rules";
+import { NOVA_SCOTIA, QUEBEC } from "../src/lib/rules";
 import { zonedToUtc } from "../src/lib/time";
 
 const TZ = "America/Halifax";
@@ -32,6 +32,23 @@ const person = (id: string, role = "Bartender", rate = 1800, max: number | null 
 const codes = (issues: { code: string }[]) => issues.map((i) => i.code);
 
 describe("rule check before publishing", () => {
+  it("uses Quebec's numbers for a Quebec venue: tipped minimum, 40h overtime, call-in at the usual rate", () => {
+    const qc = ctx({ rules: QUEBEC });
+    const tipped = { ...person("lea", "Bartender", 1330), tipEligible: true };
+    const untipped = person("max", "Cook", 1330);
+    const issues = checkSchedule([sh("lea", "2026-11-10", "17:00", "23:00"), sh("max", "2026-11-10", "17:00", "23:00")], [tipped, untipped], qc);
+    const low = issues.filter((i) => i.code === "below_min_wage");
+    expect(low.map((i) => i.staffId)).toEqual(["max"]); // $13.30 is fine for tipped staff, not for a cook
+
+    const week = ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13"].map((d) => sh("lea", d, "10:00", "19:00"));
+    const ot = checkSchedule(week, [tipped], qc).find((i) => i.code === "overtime")!;
+    expect(ot.message).toContain("past 40");
+
+    // A 2-hour shift: QC tops up to 3 hours at the person's own rate ($20 -> $20 extra).
+    const short = checkSchedule([sh("lea", "2026-11-10", "17:00", "19:00")], [{ ...tipped, hourlyRateCents: 2000 }], qc).find((i) => i.code === "call_in")!;
+    expect(short.extraCostCents).toBe(2000);
+  });
+
   it("warns about overtime and prices it", () => {
     // 5 shifts of 10.5h = 52.5h paid (10h each after the 30-min break) = 50h, 2h over
     const shifts = ["09", "10", "11", "12", "13"].map((d) => sh("maria", `2026-11-${d}`, "08:00", "18:30"));
@@ -48,10 +65,12 @@ describe("rule check before publishing", () => {
     expect(callIn.extraCostCents).toBe(1700);
   });
 
-  it("blocks double booking and shifts on approved time off", () => {
+  it("blocks double booking and warns about a shift on a day someone asked off", () => {
     const shifts = [sh("maria", "2026-11-10", "17:00", "23:00"), sh("maria", "2026-11-10", "20:00", "02:00", "Bartender", "2026-11-11")];
     const issues = checkSchedule(shifts, [person("maria")], ctx({ timeOff: [{ staffId: "maria", date: "2026-11-10" }] }));
-    expect(codes(issues.filter((i) => i.level === "block"))).toEqual(expect.arrayContaining(["overlap", "time_off"]));
+    expect(codes(issues.filter((i) => i.level === "block"))).toEqual(["overlap"]);
+    // A day off is a request, not a block: the manager may have talked it over.
+    expect(codes(issues.filter((i) => i.level === "warn"))).toContain("time_off");
   });
 
   it("blocks a pay rate below minimum wage", () => {
@@ -183,11 +202,12 @@ describe("open shifts fill themselves", () => {
     expect(() => auto.autoBuildWeek(db, venue, "2026-11-09", { replace: true }, now)).toThrow(/already published/);
   });
 
-  it("will not publish a week that breaks a hard rule", () => {
+  it("asks before publishing a shift on a day someone asked off, and publishes once confirmed", () => {
     repo.createShift(db, venue, { staffId: "staff-maria", date: "2026-11-13", start: "17:00", end: "23:00" });
-    const r = auto.publishWeek(db, venue, "2026-11-09", { confirmWarnings: true }, now);
+    const r = auto.publishWeek(db, venue, "2026-11-09", {}, now);
     expect(r.published).toBe(false);
-    expect(r.issues[0].code).toBe("time_off");
+    expect(r.issues.find((i) => i.code === "time_off")?.level).toBe("warn");
+    expect(auto.publishWeek(db, venue, "2026-11-09", { confirmWarnings: true }, now).published).toBe(true);
   });
 
   it("turns a call-out into an open shift and starts asking right away", () => {

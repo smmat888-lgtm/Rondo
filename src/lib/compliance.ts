@@ -11,7 +11,7 @@ import type { ProvinceRules } from "./rules";
 import { localParts, minutesBetween } from "./time";
 
 export type PlanShift = { id?: string; staffId: string; role: string; startAt: string; endAt: string };
-export type PlanStaff = { id: string; name: string; role: string; hourlyRateCents: number; maxWeekMinutes: number | null };
+export type PlanStaff = { id: string; name: string; role: string; hourlyRateCents: number; maxWeekMinutes: number | null; tipEligible?: boolean };
 export type AvailabilityWindow = { staffId: string; dow: number; start: string; end: string };
 export type TimeOff = { staffId: string; date: string };
 
@@ -121,14 +121,14 @@ export function weekPaidMinutes(shifts: PlanShift[], staffId: string, rules: Pro
 export function canAssign(staff: PlanStaff, shift: Omit<PlanShift, "staffId">, week: PlanShift[], ctx: Context): string[] {
   const reasons: string[] = [];
   if (staff.role !== shift.role) reasons.push(`Not a ${shift.role}`);
-  if (isOnTimeOff(staff.id, shift.startAt, ctx)) reasons.push("Approved time off");
+  if (isOnTimeOff(staff.id, shift.startAt, ctx)) reasons.push("Asked for that day off");
   if (!isAvailable(staff.id, shift.startAt, shift.endAt, ctx)) reasons.push("Outside availability");
   const theirs = week.filter((s) => s.staffId === staff.id);
   if (theirs.some((s) => overlaps(s, shift))) reasons.push("Already working then");
   const after = weekPaidMinutes(theirs, staff.id, ctx.rules) + plannedPaidMinutes(shift.startAt, shift.endAt, ctx.rules);
   if (after > ctx.rules.overtimeAfterMinutes) reasons.push("Would go into overtime");
   if (staff.maxWeekMinutes != null && after > staff.maxWeekMinutes) reasons.push(`Over their ${hours(staff.maxWeekMinutes)} weekly limit`);
-  if (longestRestMinutes([...theirs, { ...shift }], ctx) < ctx.rules.weeklyRestMinutes) reasons.push("No 24 hours off that week");
+  if (longestRestMinutes([...theirs, { ...shift }], ctx) < ctx.rules.weeklyRestMinutes) reasons.push(`No ${ctx.rules.weeklyRestMinutes / 60} hours off that week`);
   return reasons;
 }
 
@@ -143,12 +143,14 @@ export function checkSchedule(shifts: PlanShift[], staff: PlanStaff[], ctx: Cont
     if (theirs.length === 0) continue;
     const name = person.name;
 
-    if (person.hourlyRateCents < rules.minWageCents) {
+    // Tipped staff can be paid the lower tipped minimum where the province has one (Quebec).
+    const minWage = person.tipEligible && rules.tippedMinWageCents != null ? rules.tippedMinWageCents : rules.minWageCents;
+    if (person.hourlyRateCents < minWage) {
       issues.push({
         level: "block",
         code: "below_min_wage",
         staffId: person.id,
-        message: `${name}'s pay rate (${money(person.hourlyRateCents)}/h) is below the ${rules.province} minimum wage of ${money(rules.minWageCents)}/h.`,
+        message: `${name}'s pay rate (${money(person.hourlyRateCents)}/h) is below the ${rules.province} minimum wage of ${money(minWage)}/h.`,
       });
     }
 
@@ -160,14 +162,17 @@ export function checkSchedule(shifts: PlanShift[], staff: PlanStaff[], ctx: Cont
         issues.push({ level: "block", code: "overlap", staffId: person.id, shiftId: theirs[j].id, message: `${name} has two shifts at the same time on ${at}.` });
       }
       if (isOnTimeOff(person.id, s.startAt, ctx)) {
-        issues.push({ level: "block", code: "time_off", staffId: person.id, shiftId: s.id, message: `${name} has approved time off on ${at}.` });
+        // A day off is a request, not a hard block: the manager may have talked it over with them.
+        issues.push({ level: "warn", code: "time_off", staffId: person.id, shiftId: s.id, message: `${name} asked for ${at} off.` });
       }
       if (!isAvailable(person.id, s.startAt, s.endAt, ctx)) {
         issues.push({ level: "warn", code: "availability", staffId: person.id, shiftId: s.id, message: `${name} isn't available for the ${at} shift.` });
       }
       const len = minutesBetween(s.startAt, s.endAt);
       if (len < rules.callInMinimumMinutes) {
-        const owed = (rules.callInMinimumMinutes * rules.minWageCents) / 60;
+        // NS pays the short-shift top-up at minimum wage; QC at the person's usual rate.
+        const rate = rules.callInPaidAt === "regularRate" ? person.hourlyRateCents : rules.minWageCents;
+        const owed = (rules.callInMinimumMinutes * rate) / 60;
         const extra = Math.round(Math.max(0, owed - (len * person.hourlyRateCents) / 60));
         if (extra > 0) {
           issues.push({
@@ -208,10 +213,10 @@ export function checkSchedule(shifts: PlanShift[], staff: PlanStaff[], ctx: Cont
         code: "overtime",
         staffId: person.id,
         extraCostCents: extra,
-        message: `${name} is scheduled ${hours(paid)}. ${hours(over)} past 48 is overtime at 1.5x, about ${money(extra)} extra.`,
+        message: `${name} is scheduled ${hours(paid)}. ${hours(over)} past ${ctx.rules.overtimeAfterMinutes / 60} is overtime at ${ctx.rules.overtimeMultiplier}x, about ${money(extra)} extra.`,
       });
     } else if (paid >= rules.overtimeWarnAtMinutes) {
-      issues.push({ level: "info", code: "near_overtime", staffId: person.id, message: `${name} is at ${hours(paid)}, close to the 48-hour overtime line.` });
+      issues.push({ level: "info", code: "near_overtime", staffId: person.id, message: `${name} is at ${hours(paid)}, close to the ${ctx.rules.overtimeAfterMinutes / 60}-hour overtime line.` });
     }
     if (person.maxWeekMinutes != null && paid > person.maxWeekMinutes) {
       issues.push({
@@ -222,7 +227,7 @@ export function checkSchedule(shifts: PlanShift[], staff: PlanStaff[], ctx: Cont
       });
     }
     if (longestRestMinutes(theirs, ctx) < rules.weeklyRestMinutes) {
-      issues.push({ level: "warn", code: "weekly_rest", staffId: person.id, message: `${name} doesn't get 24 hours in a row off this week.` });
+      issues.push({ level: "warn", code: "weekly_rest", staffId: person.id, message: `${name} doesn't get ${ctx.rules.weeklyRestMinutes / 60} hours in a row off this week.` });
     }
   }
 

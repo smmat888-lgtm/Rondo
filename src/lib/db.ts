@@ -60,6 +60,14 @@ CREATE TABLE IF NOT EXISTS tip_pools (
   created_at TEXT NOT NULL,
   UNIQUE (venue_id, business_date)
 );
+CREATE TABLE IF NOT EXISTS time_off (
+  staff_id TEXT NOT NULL REFERENCES staff(id),
+  venue_id TEXT NOT NULL REFERENCES venues(id),
+  date TEXT NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (staff_id, date)
+);
 CREATE TABLE IF NOT EXISTS tip_shares (
   pool_id TEXT NOT NULL REFERENCES tip_pools(id) ON DELETE CASCADE,
   staff_id TEXT NOT NULL REFERENCES staff(id),
@@ -77,12 +85,6 @@ CREATE TABLE IF NOT EXISTS availability (
   start_time TEXT NOT NULL,
   end_time TEXT NOT NULL,
   PRIMARY KEY (staff_id, dow)
-);
-CREATE TABLE IF NOT EXISTS time_off (
-  staff_id TEXT NOT NULL REFERENCES staff(id),
-  date TEXT NOT NULL,
-  reason TEXT,
-  PRIMARY KEY (staff_id, date)
 );
 -- A week is a draft until the manager publishes it. Staff only see published weeks.
 CREATE TABLE IF NOT EXISTS schedule_weeks (
@@ -141,6 +143,25 @@ function migrate(db: DatabaseSync) {
   for (const [table, column, definition] of ADDED_COLUMNS) {
     const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
     if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+  // An early automation build had its own time_off table (staff_id, date, reason).
+  // Move those days off into the shared table (with venue and note).
+  const offCols = (db.prepare("PRAGMA table_info(time_off)").all() as { name: string }[]).map((c) => c.name);
+  if (!offCols.includes("venue_id")) {
+    db.exec(`
+      ALTER TABLE time_off RENAME TO time_off_old;
+      CREATE TABLE time_off (
+        staff_id TEXT NOT NULL REFERENCES staff(id),
+        venue_id TEXT NOT NULL REFERENCES venues(id),
+        date TEXT NOT NULL,
+        note TEXT,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (staff_id, date)
+      );
+      INSERT INTO time_off (staff_id, venue_id, date, note, created_at)
+        SELECT o.staff_id, s.venue_id, o.date, o.reason, datetime('now') FROM time_off_old o JOIN staff s ON s.id = o.staff_id;
+      DROP TABLE time_off_old;
+    `);
   }
 }
 

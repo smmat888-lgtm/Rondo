@@ -1,0 +1,23 @@
+// Browser check of manager sign-in (same setup as offline-clock-check.mjs; uses demo manager Ava Chen, PIN 1234).
+import { chromium } from "playwright";
+const base = process.env.RONDO_URL ?? "http://localhost:3000";
+const b = await chromium.launch(); const ctx = await b.newContext(); const page = await ctx.newPage();
+const log = (...a) => console.log(...a);
+let r = await page.request.get(base + "/api/payroll?format=csv"); log("payroll signed out:", r.status());
+r = await page.request.post(base + "/api/shifts", { data: { staffId: "staff-maria", date: "2026-12-08", start: "17:00", end: "23:00" } }); log("add shift signed out:", r.status());
+r = await page.request.post(base + "/api/tips", { data: { date: "2026-12-05", amountCents: 100 } }); log("save tips signed out:", r.status());
+await page.goto(base + "/schedule"); await page.waitForSelector("text=Managers sign in");
+log("schedule signed out: + buttons:", await page.locator("button.add").count(), "| payroll link:", await page.locator("text=Payroll CSV").count());
+await page.fill("input[type=password]", "0000"); await page.click("button[type=submit]"); await page.waitForTimeout(500);
+log("wrong PIN shows:", await page.locator(".tag.late").innerText());
+await page.fill("input[type=password]", "1234"); await page.click("button[type=submit]");
+await page.waitForSelector("text=Signed in as");
+log((await page.locator("text=Signed in as").innerText()).trim(), "| + buttons:", await page.locator("button.add").count(), "| payroll link:", await page.locator("text=Payroll CSV").count());
+const cookies = await ctx.cookies(); log("cookie flags:", cookies.map(c => `${c.name} httpOnly=${c.httpOnly} sameSite=${c.sameSite}`).join(", "));
+r = await page.request.get(base + "/api/payroll?format=csv"); log("payroll signed in:", r.status(), (await r.text()).split("\r\n")[1].slice(0, 40));
+await page.locator("button.add").first().click(); await page.locator("text=Save").first().click().catch(() => {}); await page.waitForTimeout(800);
+log("error banner after add:", await page.locator(".banner.bad").count());
+await page.goto(base + "/tips"); await page.waitForSelector("text=Signed in as"); log("tips page: signed in carries over");
+await page.click("text=Sign out"); await page.waitForSelector("text=Managers sign in");
+r = await page.request.get(base + "/api/payroll"); log("payroll after sign out:", r.status());
+await b.close();

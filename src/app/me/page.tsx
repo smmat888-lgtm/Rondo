@@ -2,22 +2,22 @@
 
 import { Fragment, useEffect, useState } from "react";
 import { api, dateIn, dayLabel, timeIn, type StaffLite } from "@/lib/client";
-import { label, type PunchType } from "@/lib/hours";
+import { type PunchType } from "@/lib/hours";
+import { useLang } from "@/lib/i18n";
 import { addDays, formatHours, formatMoney } from "@/lib/time";
 
 type Session = { start: string; end: string | null; paidMinutes: number; flags: string[]; breaks: { start: string; end: string | null }[] };
 type Window = { dow: number; start: string; end: string };
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 type Week = {
   timezone: string;
+  overtimeAfterHours: number;
   week: string[];
   staff: { name: string; role: string; hourlyRateCents: number };
   shifts: { id: string; startAt: string; endAt: string; note: string | null }[];
   offers: { offerId: string; role: string; startAt: string; endAt: string; expiresAt: string }[];
   notifications: { id: string; subject: string; body: string; createdAt: string }[];
   availability: Window[];
-  timeOff: { date: string; reason: string | null }[];
   sessions: Session[];
   punches: { id: string; type: PunchType; clientTime: string; receiptCode: string; syncedLate: boolean; flag: string | null }[];
   pay: {
@@ -30,9 +30,11 @@ type Week = {
     warnings: string[];
   };
   tipsCents: number;
+  timeOff: { date: string; note: string | null }[];
 };
 
 export default function MyHoursPage() {
+  const { t, lang, punch, server } = useLang();
   const [staff, setStaff] = useState<StaffLite[]>([]);
   const [staffId, setStaffId] = useState("");
   const [pin, setPin] = useState("");
@@ -40,6 +42,8 @@ export default function MyHoursPage() {
   const [data, setData] = useState<Week | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [offDate, setOffDate] = useState("");
+  const [offNote, setOffNote] = useState("");
 
   useEffect(() => {
     api<{ staff: StaffLite[] }>("/api/staff").then((r) => setStaff(r.staff));
@@ -67,12 +71,23 @@ export default function MyHoursPage() {
     }
   }
 
+  async function dayOff(method: "POST" | "DELETE", date: string, note?: string) {
+    try {
+      await api("/api/me/timeoff", { method, body: JSON.stringify({ staffId, pin, date, note }) });
+      setOffDate("");
+      setOffNote("");
+      await load(anchor);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   if (!data) {
     return (
       <>
-        <h1>My hours</h1>
-        <p className="sub">See your shifts, every punch with its receipt, your hours and your tips.</p>
-        {error && <div className="banner bad">{error}</div>}
+        <h1>{t("me.title")}</h1>
+        <p className="sub">{t("me.lead")}</p>
+        {error && <div className="banner bad">{server(error)}</div>}
         <form
           className="card row"
           style={{ maxWidth: 560 }}
@@ -82,9 +97,9 @@ export default function MyHoursPage() {
           }}
         >
           <label>
-            Name
+            {t("common.name")}
             <select value={staffId} onChange={(e) => setStaffId(e.target.value)} required>
-              <option value="">Choose...</option>
+              <option value="">{t("common.choose")}</option>
               {staff.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -93,10 +108,10 @@ export default function MyHoursPage() {
             </select>
           </label>
           <label>
-            PIN
+            {t("common.pin")}
             <input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value)} required />
           </label>
-          <button className="btn">Show my hours</button>
+          <button className="btn">{t("me.show")}</button>
         </form>
       </>
     );
@@ -108,73 +123,113 @@ export default function MyHoursPage() {
     <>
       <h1>{data.staff.name}</h1>
       <p className="sub">
-        Week of {dayLabel(weekStart)} · {data.staff.role} · {formatMoney(data.staff.hourlyRateCents)}/h
+        {t("me.weekOf", { day: dayLabel(weekStart, lang) })} · {data.staff.role} ·{" "}
+        {formatMoney(data.staff.hourlyRateCents, lang)}/h
       </p>
       <div className="row" style={{ marginBottom: 14 }}>
         <button className="btn ghost" onClick={() => load(addDays(anchor ?? weekStart, -7))}>
-          Previous week
+          {t("common.prevWeek")}
         </button>
         <button className="btn ghost" onClick={() => load(undefined)}>
-          This week
+          {t("common.thisWeek")}
         </button>
         <button className="btn ghost" onClick={() => load(addDays(anchor ?? weekStart, 7))}>
-          Next week
+          {t("common.nextWeek")}
         </button>
         <button className="btn ghost" onClick={() => { setData(null); setPin(""); }}>
-          Sign out
+          {t("common.signOut")}
         </button>
       </div>
 
-      {error && <div className="banner bad">{error}</div>}
       {notice && <div className="banner ok">{notice}</div>}
 
       {data.offers.map((o) => (
         <div key={o.offerId} className="card offer">
           <div>
-            <b>Shift up for grabs</b>
+            <b>{t("me.offerTitle")}</b>
             <div>
-              {o.role}, {dayLabel(dateIn(o.startAt, tz))} {timeIn(o.startAt, tz)} to {timeIn(o.endAt, tz)}
+              {o.role}, {dayLabel(dateIn(o.startAt, tz), lang)} {timeIn(o.startAt, tz, lang)} {t("common.to")} {timeIn(o.endAt, tz, lang)}
             </div>
-            <div className="muted">Answer by {timeIn(o.expiresAt, tz)}, first yes gets it.</div>
+            <div className="muted">{t("me.offerAnswerBy", { time: timeIn(o.expiresAt, tz, lang) })}</div>
           </div>
           <div className="row">
-            <button className="btn" onClick={() => act("/api/me/offer", { offerId: o.offerId, accept: true }, "It's yours. It's on your schedule now.")}>
-              Take it
+            <button className="btn" onClick={() => act("/api/me/offer", { offerId: o.offerId, accept: true }, t("me.taken"))}>
+              {t("me.take")}
             </button>
-            <button className="btn ghost" onClick={() => act("/api/me/offer", { offerId: o.offerId, accept: false }, "No problem. Rondo will ask someone else.")}>
-              Can't
+            <button className="btn ghost" onClick={() => act("/api/me/offer", { offerId: o.offerId, accept: false }, t("me.declined"))}>
+              {t("me.cant")}
             </button>
           </div>
         </div>
       ))}
 
       <div className="cards">
-        <Stat k="Hours worked" v={formatHours(data.pay.paidMinutes)} />
-        <Stat k="Overtime (past 48h)" v={formatHours(data.pay.overtimeMinutes)} />
-        <Stat k="Estimated pay" v={formatMoney(data.pay.grossCents)} />
-        <Stat k="Tips" v={formatMoney(data.tipsCents)} />
+        <Stat k={t("me.hoursWorked")} v={formatHours(data.pay.paidMinutes, lang)} />
+        <Stat k={t("me.overtime", { h: data.overtimeAfterHours })} v={formatHours(data.pay.overtimeMinutes, lang)} />
+        <Stat k={t("me.estPay")} v={formatMoney(data.pay.grossCents, lang)} />
+        <Stat k={t("me.tips")} v={formatMoney(data.tipsCents, lang)} />
       </div>
       {data.pay.callInTopUpCents > 0 && (
-        <p className="muted">Includes {formatMoney(data.pay.callInTopUpCents)} for the 3-hour minimum on a short shift.</p>
+        <p className="muted">{t("me.callIn", { amount: formatMoney(data.pay.callInTopUpCents, lang) })}</p>
       )}
-      <p className="muted">Estimate before deductions. Your pay stub from the employer is the official record.</p>
+      <p className="muted">{t("me.estimate")}</p>
       {data.pay.warnings.map((w, i) => (
         <div key={i} className="banner">
-          {w}
+          {server(w)}
         </div>
       ))}
 
-      <h2>Scheduled</h2>
+      {error && <div className="banner bad">{server(error)}</div>}
+
+      <h2>{t("me.daysOff")}</h2>
+      <p className="muted">{t("me.daysOffLead")}</p>
+      {data.timeOff.length === 0 ? (
+        <p className="muted">{t("me.noDaysOff")}</p>
+      ) : (
+        <table>
+          <tbody>
+            {data.timeOff.map((o) => (
+              <tr key={o.date}>
+                <td>
+                  {dayLabel(o.date, lang)} ({o.date})
+                </td>
+                <td className="muted">{o.note}</td>
+                <td>
+                  <button className="btn ghost" onClick={() => dayOff("DELETE", o.date)}>
+                    {t("me.cancelDayOff")}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <form
+        className="row"
+        style={{ marginTop: 10 }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (offDate) dayOff("POST", offDate, offNote);
+        }}
+      >
+        <input type="date" value={offDate} onChange={(e) => setOffDate(e.target.value)} required />
+        <input placeholder={t("me.reason")} value={offNote} maxLength={200} onChange={(e) => setOffNote(e.target.value)} />
+        <button className="btn" disabled={!offDate}>
+          {t("me.ask")}
+        </button>
+      </form>
+
+      <h2>{t("me.scheduled")}</h2>
       {data.shifts.length === 0 ? (
-        <p className="muted">No shifts this week yet. You'll see them once your manager publishes the schedule.</p>
+        <p className="muted">{t("me.noShifts")}</p>
       ) : (
         <table>
           <tbody>
             {data.shifts.map((s) => (
               <tr key={s.id}>
-                <td>{dayLabel(dateIn(s.startAt, tz))}</td>
+                <td>{dayLabel(dateIn(s.startAt, tz), lang)}</td>
                 <td>
-                  {timeIn(s.startAt, tz)} to {timeIn(s.endAt, tz)}
+                  {timeIn(s.startAt, tz, lang)} {t("common.to")} {timeIn(s.endAt, tz, lang)}
                   {s.note && <div className="muted">{s.note}</div>}
                 </td>
                 <td style={{ textAlign: "right" }}>
@@ -182,11 +237,10 @@ export default function MyHoursPage() {
                     <button
                       className="btn ghost"
                       onClick={() => {
-                        if (confirm("Tell your manager you can't make this shift? Rondo will find cover."))
-                          act(`/api/shifts/${s.id}/callout`, {}, "Your manager knows. Rondo is finding cover, so you don't have to.");
+                        if (confirm(t("me.cantConfirm"))) act(`/api/shifts/${s.id}/callout`, {}, t("me.calledOut"));
                       }}
                     >
-                      Can't make it
+                      {t("me.cantMake")}
                     </button>
                   )}
                 </td>
@@ -196,32 +250,32 @@ export default function MyHoursPage() {
         </table>
       )}
 
-      <h2>Worked</h2>
+      <h2>{t("me.worked")}</h2>
       {data.sessions.length === 0 ? (
-        <p className="muted">No punches this week.</p>
+        <p className="muted">{t("me.noPunches")}</p>
       ) : (
         <table>
           <thead>
             <tr>
-              <th>Day</th>
-              <th>In</th>
-              <th>Out</th>
-              <th>Breaks</th>
-              <th>Paid</th>
+              <th>{t("me.day")}</th>
+              <th>{t("me.in")}</th>
+              <th>{t("me.out")}</th>
+              <th>{t("me.breaks")}</th>
+              <th>{t("me.paid")}</th>
             </tr>
           </thead>
           <tbody>
             {data.sessions.map((s, i) => (
               <tr key={i}>
-                <td>{dayLabel(dateIn(s.start, tz))}</td>
-                <td>{timeIn(s.start, tz)}</td>
-                <td>{s.end ? timeIn(s.end, tz) : <span className="tag on">On the clock</span>}</td>
-                <td>{s.breaks.length || "None"}</td>
+                <td>{dayLabel(dateIn(s.start, tz), lang)}</td>
+                <td>{timeIn(s.start, tz, lang)}</td>
+                <td>{s.end ? timeIn(s.end, tz, lang) : <span className="tag on">{t("state.on")}</span>}</td>
+                <td>{s.breaks.length || t("me.none")}</td>
                 <td>
-                  {formatHours(s.paidMinutes)}
+                  {formatHours(s.paidMinutes, lang)}
                   {s.flags.map((f) => (
                     <div key={f} className="warn">
-                      {f}
+                      {server(f)}
                     </div>
                   ))}
                 </td>
@@ -233,13 +287,13 @@ export default function MyHoursPage() {
 
       {data.notifications.length > 0 && (
         <>
-          <h2>Messages</h2>
+          <h2>{t("me.messages")}</h2>
           <table>
             <tbody>
               {data.notifications.map((n) => (
                 <tr key={n.id}>
                   <td className="muted" style={{ whiteSpace: "nowrap" }}>
-                    {dayLabel(dateIn(n.createdAt, tz))} {timeIn(n.createdAt, tz)}
+                    {dayLabel(dateIn(n.createdAt, tz), lang)} {timeIn(n.createdAt, tz, lang)}
                   </td>
                   <td>
                     <b>{n.subject}</b>
@@ -254,20 +308,15 @@ export default function MyHoursPage() {
         </>
       )}
 
-      <Availability
-        initial={data.availability}
-        timeOff={data.timeOff}
-        save={(windows) => act("/api/me/availability", { windows }, "Availability saved. Rondo uses it for every schedule it builds.")}
-        dayOff={(date, on) => act("/api/me/availability", { timeOff: { date, on } }, on ? "Day off requested." : "Day off removed.")}
-      />
+      <Availability initial={data.availability} save={(windows) => act("/api/me/availability", { windows }, t("avail.saved"))} />
 
-      <h2>Punch receipts</h2>
+      <h2>{t("me.receipts")}</h2>
       <table>
         <thead>
           <tr>
-            <th>When</th>
-            <th>Punch</th>
-            <th>Receipt</th>
+            <th>{t("me.when")}</th>
+            <th>{t("me.punch")}</th>
+            <th>{t("me.receipt")}</th>
             <th></th>
           </tr>
         </thead>
@@ -275,13 +324,13 @@ export default function MyHoursPage() {
           {data.punches.map((p) => (
             <tr key={p.id}>
               <td>
-                {dayLabel(dateIn(p.clientTime, tz))} {timeIn(p.clientTime, tz)}
+                {dayLabel(dateIn(p.clientTime, tz), lang)} {timeIn(p.clientTime, tz, lang)}
               </td>
-              <td>{label(p.type)}</td>
+              <td>{punch(p.type)}</td>
               <td className="code">{p.receiptCode}</td>
               <td>
-                {p.syncedLate && <span className="tag late">Sent after reconnecting</span>}
-                {p.flag && <div className="warn">{p.flag}</div>}
+                {p.syncedLate && <span className="tag late">{t("me.late")}</span>}
+                {p.flag && <div className="warn">{server(p.flag)}</div>}
               </td>
             </tr>
           ))}
@@ -291,41 +340,36 @@ export default function MyHoursPage() {
   );
 }
 
-function Availability(props: {
-  initial: Window[];
-  timeOff: { date: string; reason: string | null }[];
-  save: (w: Window[]) => void;
-  dayOff: (date: string, on: boolean) => void;
-}) {
+function Availability(props: { initial: Window[]; save: (w: Window[]) => void }) {
+  const { t } = useLang();
   // No rows saved means "any time", shown as every day ticked 00:00 to 00:00.
   const start = (dow: number) => props.initial.find((w) => w.dow === dow);
   const [rows, setRows] = useState(() =>
-    DAYS.map((_, dow) => ({
+    [0, 1, 2, 3, 4, 5, 6].map((dow) => ({
       on: props.initial.length === 0 || !!start(dow),
       start: start(dow)?.start ?? "00:00",
       end: start(dow)?.end ?? "00:00",
     })),
   );
-  const [date, setDate] = useState("");
   const set = (i: number, patch: Partial<(typeof rows)[number]>) => setRows(rows.map((r, n) => (n === i ? { ...r, ...patch } : r)));
   const anyTime = rows.every((r) => r.on && r.start === "00:00" && r.end === "00:00");
 
   return (
     <>
-      <h2>When I can work</h2>
-      <p className="muted">Rondo only schedules you, and only offers you open shifts, inside these times. 00:00 to 00:00 means all day.</p>
+      <h2>{t("avail.title")}</h2>
+      <p className="muted">{t("avail.lead")}</p>
       <div className="card avail">
         {rows.map((r, i) => (
           <Fragment key={i}>
-            <b>{DAYS[i]}</b>
+            <b>{t(`dow.${i}` as "dow.0")}</b>
             <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              <input type="checkbox" checked={r.on} onChange={(e) => set(i, { on: e.target.checked })} /> {r.on ? "Available" : "Not available"}
+              <input type="checkbox" checked={r.on} onChange={(e) => set(i, { on: e.target.checked })} /> {r.on ? t("avail.on") : t("avail.off")}
             </label>
             <span className="row">
               {r.on && (
                 <>
                   <input type="time" value={r.start} onChange={(e) => set(i, { start: e.target.value })} />
-                  <span className="muted">to</span>
+                  <span className="muted">{t("common.to")}</span>
                   <input type="time" value={r.end} onChange={(e) => set(i, { end: e.target.value })} />
                 </>
               )}
@@ -334,31 +378,9 @@ function Availability(props: {
         ))}
         <span />
         <button className="btn" onClick={() => props.save(anyTime ? [] : rows.flatMap((r, dow) => (r.on ? [{ dow, start: r.start, end: r.end }] : [])))}>
-          Save availability
+          {t("avail.save")}
         </button>
       </div>
-
-      <h2>Days off</h2>
-      <div className="row">
-        <label>
-          Date
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        </label>
-        <button className="btn ghost" disabled={!date} onClick={() => props.dayOff(date, true)}>
-          Ask for this day off
-        </button>
-      </div>
-      {props.timeOff.map((t) => (
-        <div key={t.date} className="row" style={{ marginTop: 8 }}>
-          <span>
-            {t.date}
-            {t.reason && <span className="muted"> · {t.reason}</span>}
-          </span>
-          <button className="btn ghost" onClick={() => props.dayOff(t.date, false)}>
-            Remove
-          </button>
-        </div>
-      ))}
     </>
   );
 }

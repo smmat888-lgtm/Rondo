@@ -6,7 +6,9 @@ import { DEMO_VENUE, openDb, seedDemo, type DB } from "./db";
 import { seedDemoActivity } from "./demo";
 import { tickOpenShifts } from "./automation";
 import { flushEmail } from "./notify";
+import { lockedMinutes, recordPinResult } from "./pinGuard";
 import { checkPin, getVenue, type Venue } from "./repo";
+import { managerFor } from "./managerAuth";
 
 const g = globalThis as unknown as { rondoDb?: DB };
 
@@ -50,5 +52,16 @@ export async function runAutomation(db: DB, venue: Venue, now = new Date()) {
 // Staff actions are signed with name + PIN until real accounts exist.
 export function staffFromPin(db: DB, input: { staffId?: string; pin?: string } | null): string | null {
   if (!input?.staffId || !input.pin) return null;
-  return checkPin(db, input.staffId, input.pin) ? input.staffId : null;
+  if (lockedMinutes(input.staffId)) return null; // too many wrong PINs: same lockout as the clock
+  const ok = checkPin(db, input.staffId, input.pin);
+  recordPinResult(input.staffId, ok);
+  return ok ? input.staffId : null;
+}
+
+// For routes only a manager may use (schedule changes, tip pools, payroll).
+// Returns a 401 response to send back, or null when a manager is signed in.
+export function needManager(req: Request): NextResponse | null {
+  const { db, venue } = currentVenue();
+  if (managerFor(db, venue.id, req)) return null;
+  return NextResponse.json({ error: "Manager sign-in needed", needManager: true }, { status: 401 });
 }

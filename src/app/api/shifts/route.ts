@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { listOpenShifts, weekStatus } from "@/lib/automation";
+import { managerFor } from "@/lib/managerAuth";
 import { listNotifications } from "@/lib/notify";
-import { createShift, listShifts, weekRange } from "@/lib/repo";
-import { bad, body, currentVenue, runAutomation, todayIn } from "@/lib/server";
+import { createShift, listShifts, listTimeOff, weekRange } from "@/lib/repo";
+import { addDays } from "@/lib/time";
+import { bad, body, currentVenue, needManager, runAutomation, todayIn } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
@@ -17,12 +19,16 @@ export async function GET(req: Request) {
     days: range.days,
     publishedAt: weekStatus(db, venue, date).publishedAt,
     shifts: listShifts(db, venue.id, range.fromUtc, range.toUtc),
+    timeOff: listTimeOff(db, venue.id, range.start, addDays(range.start, 7)),
     openShifts: listOpenShifts(db, venue, date),
-    inbox: listNotifications(db, venue.id, null, 12),
+    // The managers' inbox is only sent to a signed-in manager.
+    inbox: managerFor(db, venue.id, req) ? listNotifications(db, venue.id, null, 12) : [],
   });
 }
 
 export async function POST(req: Request) {
+  const denied = needManager(req);
+  if (denied) return denied;
   const { db, venue } = currentVenue();
   const input = await body<{ staffId: string; date: string; start: string; end: string; role?: string; note?: string }>(req);
   if (!input) return bad("Expected JSON");

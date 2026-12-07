@@ -57,7 +57,7 @@ export function seedDemoActivity(db: DB, now = new Date()) {
     { dow: 6, start: "17:00", end: "03:00" },
   ]);
   // Maria asked for next Friday off, so Rondo has to find another bartender.
-  setTimeOff(db, "staff-maria", addDays(monday, 11), true, "Family wedding");
+  setTimeOff(db, venue, "staff-maria", addDays(monday, 11), true, "Family wedding", now);
 
   // Punches for shifts that already ended, roughly matching the schedule.
   const tipDays = new Set<string>();

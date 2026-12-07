@@ -15,10 +15,17 @@ export type WeekPay = {
 // Gross pay for one staff member for one work week (tips not included).
 // This is an estimate for scheduling and payroll prep, not a payroll system:
 // no deductions, vacation pay or stat holidays yet.
-export function weekPay(sessions: Session[], rateCents: number, rules: ProvinceRules): WeekPay {
+export function weekPay(
+  sessions: Session[],
+  rateCents: number,
+  rules: ProvinceRules,
+  opts: { tipped?: boolean } = {},
+): WeekPay {
   const warnings: string[] = [];
-  if (rateCents < rules.minWageCents) {
-    warnings.push(`Hourly rate is below the ${rules.province} minimum wage`);
+  // Tipped staff may be paid the lower tipped minimum where the province has one (Quebec).
+  const floor = opts.tipped && rules.tippedMinWageCents ? rules.tippedMinWageCents : rules.minWageCents;
+  if (rateCents < floor) {
+    warnings.push(`Hourly rate is below the ${rules.province} ${floor === rules.minWageCents ? "" : "tipped "}minimum wage`);
   }
 
   let paidMinutes = 0;
@@ -33,9 +40,11 @@ export function weekPay(sessions: Session[], rateCents: number, rules: ProvinceR
         `Worked ${(s.longestStretchMinutes / 60).toFixed(1)}h in a row without a ${rules.breakMinutes}-min break`,
       );
     }
-    // Call-in rule: someone who reports for work gets at least N hours at minimum wage.
+    // Call-in rule: someone who reports for work gets at least N hours of pay
+    // (Nova Scotia: at minimum wage; Quebec: at their usual hourly rate).
     if (s.paidMinutes > 0 && s.paidMinutes < rules.callInMinimumMinutes) {
-      const owed = (rules.callInMinimumMinutes * rules.minWageCents) / 60;
+      const callInRate = rules.callInPaidAt === "regularRate" ? rateCents : rules.minWageCents;
+      const owed = (rules.callInMinimumMinutes * callInRate) / 60;
       const earned = (s.paidMinutes * rateCents) / 60;
       callInTopUp += Math.max(0, owed - earned);
     }
