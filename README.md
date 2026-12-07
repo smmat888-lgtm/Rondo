@@ -13,6 +13,7 @@ replacement) comes later.
 | **My hours** (`/me`) | Staff sign in with name + PIN and see their scheduled shifts, worked sessions, every punch with its receipt, hours, overtime, estimated pay and tips for the week. |
 | **Payroll CSV** (button on Schedule) | One row per person for the week: regular and overtime hours, regular, overtime and call-in pay, gross, tips and any warnings (missed break, below minimum wage), with a total line. Opens in Excel or Google Sheets. Names that start with = + - @ are written as text so a spreadsheet can't run them as formulas. |
 | **Needs a look** (Schedule, managers) | One list per week of everything odd: forgotten clock-outs (still in after 16 hours), punches with no clock-in, breaks started twice, punches synced very late or from a wrong device clock, missed 30-minute breaks, and pay below minimum wage. It's where the punches Rondo never throws away come up for a person to fix before payroll. **Add punch** next to an item lets the manager add the missing punch, such as a forgotten clock-out. The staff member sees it on My hours marked "Added by manager (name)". Original punches are never edited or deleted. |
+| **Staff** (`/staff`, managers) | Add a person (name, role, hourly rate, tip pool yes or no, 4-digit PIN), change details, set a new PIN when someone forgets theirs, or remove someone who left. Removing keeps their past hours and pay, and takes their future shifts off the schedule. The last manager can't be removed or changed to another role, so nobody gets locked out. |
 | **Copy last week, Print** (Schedule) | A manager copies last week's shifts into this week in one tap: same people, days and local times, correct across a daylight-saving change. Anyone who already works at that time is skipped, so copying twice never doubles. **Print** gives a clean one-page landscape schedule to post in the back. |
 | **Shift swaps** (My hours + Schedule) | Someone who can't work a shift taps "Offer this shift". Coworkers see it under "Shifts up for grabs" and tap "I'll take it" (refused if it clashes with a shift they already have). The manager approves or declines on the Schedule, with a warning if the taker is unavailable or off that day. Nothing on the schedule changes until the manager approves, so no shift is ever left uncovered. |
 | **Weekly availability** (My hours + Schedule) | Each person sets, per weekday, Any time, Not available, or Only between two times (e.g. Fridays from 17:00). The schedule shows "Unavailable" on their off days and warns a manager who books a shift outside it. It's a warning, not a block. |
@@ -32,7 +33,7 @@ You need [Node.js](https://nodejs.org) 22.13 or newer (free).
 ```bash
 npm install
 npm run dev        # open http://localhost:3000
-npm test           # 63 tests: pay rules (NS + QC), tips, punches, offline queue, payroll export, manager sign-in, EN/FR text
+npm test           # 67 tests: pay rules (NS + QC), tips, punches, offline queue, payroll export, manager sign-in, EN/FR text
 ```
 
 Data is stored in `data/rondo.db` (a single SQLite file). Delete that file to

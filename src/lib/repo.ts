@@ -43,6 +43,80 @@ export function listStaff(db: DB, venueId: string): Staff[] {
   }));
 }
 
+// ---------- Staff management (managers) ----------
+// Managers add people, change role, pay rate and tips, reset a forgotten PIN,
+// and remove people who left. Removing only hides them: their punches, shifts
+// and pay history stay for the records. The last manager can't be removed or
+// changed to another role, so nobody gets locked out.
+
+const PIN_RE = /^\d{4}$/;
+const isManagerRole = (role: string) => role.trim().toLowerCase() === "manager";
+
+function cleanStaffInput(input: { name?: string; role?: string; hourlyRateCents?: number }) {
+  if (input.name !== undefined && !input.name.trim()) throw new Error("Name is required");
+  if (input.role !== undefined && !input.role.trim()) throw new Error("Role is required");
+  if (input.hourlyRateCents !== undefined && (!Number.isInteger(input.hourlyRateCents) || input.hourlyRateCents < 0 || input.hourlyRateCents > 50000)) {
+    throw new Error("Hourly rate must be between $0 and $500");
+  }
+}
+
+function activeManagers(db: DB, venueId: string) {
+  return listStaff(db, venueId).filter((s) => isManagerRole(s.role));
+}
+
+export function addStaff(
+  db: DB,
+  venueId: string,
+  input: { name: string; role: string; hourlyRateCents: number; tipEligible: boolean; pin: string },
+): Staff {
+  cleanStaffInput(input);
+  if (!PIN_RE.test(input.pin)) throw new Error("PIN must be 4 digits");
+  const id = `staff-${randomUUID().slice(0, 8)}`;
+  db.prepare(
+    "INSERT INTO staff (id, venue_id, name, role, hourly_rate_cents, pin_hash, tip_eligible, active) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+  ).run(id, venueId, input.name.trim(), input.role.trim(), input.hourlyRateCents, hashPin(id, input.pin), input.tipEligible ? 1 : 0);
+  return listStaff(db, venueId).find((s) => s.id === id)!;
+}
+
+export function updateStaff(
+  db: DB,
+  venueId: string,
+  staffId: string,
+  input: { name?: string; role?: string; hourlyRateCents?: number; tipEligible?: boolean },
+): Staff {
+  const cur = listStaff(db, venueId).find((s) => s.id === staffId);
+  if (!cur) throw new Error("Unknown staff member");
+  cleanStaffInput(input);
+  if (input.role !== undefined && isManagerRole(cur.role) && !isManagerRole(input.role) && activeManagers(db, venueId).length <= 1) {
+    throw new Error("Keep at least one manager");
+  }
+  db.prepare("UPDATE staff SET name = ?, role = ?, hourly_rate_cents = ?, tip_eligible = ? WHERE id = ? AND venue_id = ?").run(
+    input.name?.trim() ?? cur.name,
+    input.role?.trim() ?? cur.role,
+    input.hourlyRateCents ?? cur.hourlyRateCents,
+    (input.tipEligible ?? cur.tipEligible) ? 1 : 0,
+    staffId,
+    venueId,
+  );
+  return listStaff(db, venueId).find((s) => s.id === staffId)!;
+}
+
+export function resetPin(db: DB, venueId: string, staffId: string, pin: string) {
+  if (!listStaff(db, venueId).some((s) => s.id === staffId)) throw new Error("Unknown staff member");
+  if (!PIN_RE.test(pin)) throw new Error("PIN must be 4 digits");
+  db.prepare("UPDATE staff SET pin_hash = ? WHERE id = ?").run(hashPin(staffId, pin), staffId);
+}
+
+export function removeStaff(db: DB, venueId: string, staffId: string, now = new Date()) {
+  const cur = listStaff(db, venueId).find((s) => s.id === staffId);
+  if (!cur) throw new Error("Unknown staff member");
+  if (isManagerRole(cur.role) && activeManagers(db, venueId).length <= 1) throw new Error("Keep at least one manager");
+  db.prepare("UPDATE staff SET active = 0 WHERE id = ?").run(staffId);
+  // Their future shifts come off the schedule; past ones stay for the records.
+  db.prepare("UPDATE swaps SET status = 'cancelled' WHERE status IN ('open','taken') AND (from_staff = ? OR to_staff = ?)").run(staffId, staffId);
+  db.prepare("DELETE FROM shifts WHERE staff_id = ? AND venue_id = ? AND start_at > ?").run(staffId, venueId, now.toISOString());
+}
+
 export function checkPin(db: DB, staffId: string, pin: string): boolean {
   const r = db.prepare("SELECT pin_hash FROM staff WHERE id = ?").get(staffId) as Row | undefined;
   return !!r && r.pin_hash === hashPin(staffId, pin);

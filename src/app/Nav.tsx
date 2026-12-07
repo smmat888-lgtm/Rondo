@@ -8,6 +8,7 @@ const LINKS = [
   ["/clock", "nav.clock"],
   ["/me", "nav.me"],
   ["/tips", "nav.tips"],
+  ["/staff", "nav.staff"],
 ] as const;
 
 export default function Nav() {
