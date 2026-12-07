@@ -227,7 +227,7 @@ export function myWeek(db: DB, venue: Venue, staffId: string, anyDate: string): 
     shifts: listShifts(db, venue.id, range.fromUtc, range.toUtc).filter((s) => s.staffId === staffId),
     sessions,
     punches: listPunches(db, staffId, range.fromUtc, range.toUtc),
-    pay: weekPay(sessions, staff.hourlyRateCents, rulesFor(venue.province)),
+    pay: weekPay(sessions, staff.hourlyRateCents, rulesFor(venue.province), { tipped: staff.tipEligible }),
     tipsCents: Number(tips.total),
   };
 }

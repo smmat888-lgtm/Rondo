@@ -25,7 +25,7 @@ You need [Node.js](https://nodejs.org) 22.13 or newer (free).
 ```bash
 npm install
 npm run dev        # open http://localhost:3000
-npm test           # 36 tests: pay rules, tips, punches, offline queue, payroll export, manager sign-in
+npm test           # 40 tests: pay rules (NS + QC), tips, punches, offline queue, payroll export, manager sign-in
 ```
 
 Data is stored in `data/rondo.db` (a single SQLite file). Delete that file to
@@ -35,14 +35,14 @@ start over with fresh demo data.
 
 - **Next.js + React + TypeScript.** One project for screens and server, free to host on Vercel's hobby tier.
 - **SQLite** through Node's built-in driver: no account, no cost, no extra package. The SQL is plain so it can move to Postgres (Supabase free tier) when pilot bars go live.
-- **Pay rules live in one file** (`src/lib/rules.ts`). Changing the minimum wage or adding Quebec is a config change.
+- **Pay rules live in one file** (`src/lib/rules.ts`). Nova Scotia and Quebec are both in. QC differs from NS: overtime after 40 hours instead of 48, a $13.30 tipped minimum for staff who get tips, and short-shift reporting pay at the person's own rate. A venue picks its rules with its `province` (NS or QC). The minimum wage changes every year: NS usually on April 1 and/or October 1, QC on May 1.
 - **No punch is ever thrown away.** Odd sequences (forgot to clock out, clock-out with no clock-in) are kept and flagged for the manager rather than dropped. This targets 7shifts' "my punch disappeared" complaints.
 - **Money is stored in cents** so rounding never loses a penny.
 
 ## Code map
 
 ```
-src/lib/rules.ts         Nova Scotia labour rules (min wage, overtime, breaks, 3-hour call-in)
+src/lib/rules.ts         Nova Scotia and Quebec labour rules (min wage, QC tipped minimum, overtime, breaks, 3-hour call-in)
 src/lib/hours.ts         Punches -> work sessions, break checks, flags
 src/lib/pay.ts           Weekly pay estimate: regular, overtime, call-in top-up, warnings
 src/lib/tips.ts          Tip pool split by hours, exact to the cent
