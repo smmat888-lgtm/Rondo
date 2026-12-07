@@ -60,6 +60,17 @@ CREATE TABLE IF NOT EXISTS tip_pools (
   created_at TEXT NOT NULL,
   UNIQUE (venue_id, business_date)
 );
+CREATE TABLE IF NOT EXISTS swaps (
+  id TEXT PRIMARY KEY,
+  venue_id TEXT NOT NULL REFERENCES venues(id),
+  shift_id TEXT NOT NULL,
+  from_staff TEXT NOT NULL REFERENCES staff(id),
+  to_staff TEXT REFERENCES staff(id),
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  decided_by TEXT
+);
+CREATE INDEX IF NOT EXISTS swaps_by_shift ON swaps(shift_id);
 CREATE TABLE IF NOT EXISTS availability (
   staff_id TEXT NOT NULL REFERENCES staff(id),
   weekday INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),

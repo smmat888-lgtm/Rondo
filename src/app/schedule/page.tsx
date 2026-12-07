@@ -16,6 +16,7 @@ type Week = {
   shifts: Shift[];
   timeOff: { staffId: string; date: string; note: string | null }[];
   availability: Record<string, DayAvailability[]>;
+  swaps: { id: string; shiftId: string; fromStaffId: string; fromName: string; toStaffId: string | null; toName: string | null; status: string; startAt: string; endAt: string; role: string }[];
 };
 type Draft = { staffId: string; date: string; start: string; end: string };
 
@@ -59,6 +60,16 @@ export default function SchedulePage() {
       .then((r) => setReview(r.items))
       .catch(() => setReview(null));
   }, [isManager, week, reviewTick]);
+
+  async function decide(id: string, approve: boolean) {
+    try {
+      await api(`/api/swaps/${id}`, { method: "POST", body: JSON.stringify({ approve }) });
+      setError(null);
+      await load(anchor);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
 
   async function addFix() {
     if (!fix) return;
@@ -138,6 +149,49 @@ export default function SchedulePage() {
         )}
       </div>
       {error && <div className="banner bad">{server(error)}</div>}
+      {isManager && week.swaps.length > 0 && (
+        <div className="card" style={{ marginBottom: 14 }}>
+          <b>{t("swap.requests", { n: week.swaps.filter((w) => w.status === "taken").length })}</b>
+          <table>
+            <tbody>
+              {week.swaps.map((w) => {
+                const d = dateIn(w.startAt, tz);
+                const startHm = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" }).format(new Date(w.startAt));
+                const endHm = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" }).format(new Date(w.endAt));
+                const warn =
+                  w.toStaffId &&
+                  (availabilityProblem(week.availability[w.toStaffId] ?? [], d, startHm, endHm) ||
+                    (week.timeOff.some((o) => o.staffId === w.toStaffId && o.date === d) ? t("dayoff.tag") : null));
+                return (
+                  <tr key={w.id}>
+                    <td>
+                      {dayLabel(d, lang)} {timeIn(w.startAt, tz, lang)} {t("common.to")} {timeIn(w.endAt, tz, lang)}
+                    </td>
+                    <td>
+                      {w.status === "taken"
+                        ? t("swap.requestLine", { to: w.toName ?? "", from: w.fromName })
+                        : t("swap.openLine", { from: w.fromName })}
+                      {warn && <div className="warn">{w.toName}: {server(warn)}</div>}
+                    </td>
+                    <td>
+                      {w.status === "taken" && (
+                        <>
+                          <button className="btn" onClick={() => decide(w.id, true)}>
+                            {t("swap.approve")}
+                          </button>{" "}
+                          <button className="btn ghost" onClick={() => decide(w.id, false)}>
+                            {t("swap.decline")}
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
       {notice && (
         <div className="banner ok" onClick={() => setNotice(null)}>
           {notice}
@@ -273,6 +327,7 @@ export default function SchedulePage() {
                     )}
                     {shiftsOn(s.id, d).map((sh) => (
                       <div key={sh.id} className="chip">
+                        {week.swaps.some((w) => w.shiftId === sh.id) && <span className="tag late">{t("swap.offered")}</span>}
                         <span>
                           {timeIn(sh.startAt, tz, lang)} {t("common.to")} {timeIn(sh.endAt, tz, lang)}
                         </span>

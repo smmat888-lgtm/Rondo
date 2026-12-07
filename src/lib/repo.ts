@@ -109,6 +109,8 @@ export function createShift(
 }
 
 export function deleteShift(db: DB, venueId: string, shiftId: string): boolean {
+  // Any swap on the shift ends with it.
+  db.prepare("UPDATE swaps SET status = 'cancelled' WHERE shift_id = ? AND status IN ('open','taken')").run(shiftId);
   return Number(db.prepare("DELETE FROM shifts WHERE id = ? AND venue_id = ?").run(shiftId, venueId).changes) > 0;
 }
 

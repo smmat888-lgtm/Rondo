@@ -28,6 +28,7 @@ type Week = {
   tipsCents: number;
   timeOff: { date: string; note: string | null }[];
   availability: DayAvailability[];
+  swaps: { id: string; shiftId: string; fromStaffId: string; fromName: string; toStaffId: string | null; toName: string | null; status: string; startAt: string; endAt: string; role: string }[];
 };
 
 export default function MyHoursPage() {
@@ -62,6 +63,17 @@ export default function MyHoursPage() {
       await api("/api/me/timeoff", { method, body: JSON.stringify({ staffId, pin, date, note }) });
       setOffDate("");
       setOffNote("");
+      await load(anchor);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function swap(action: "offer" | "take" | "cancel", id: string) {
+    try {
+      const key = action === "offer" ? "shiftId" : "swapId";
+      await api("/api/me/swaps", { method: "POST", body: JSON.stringify({ staffId, pin, action, [key]: id }) });
+      setError(null);
       await load(anchor);
     } catch (e) {
       setError((e as Error).message);
@@ -262,11 +274,69 @@ export default function MyHoursPage() {
                 <td>
                   {timeIn(s.startAt, tz, lang)} {t("common.to")} {timeIn(s.endAt, tz, lang)}
                 </td>
+                <td>
+                  {(() => {
+                    const w = data.swaps.find((x) => x.shiftId === s.id);
+                    if (w) {
+                      return (
+                        <>
+                          <span className="tag late">
+                            {w.status === "taken" ? t("swap.takenBy", { name: w.toName ?? "" }) : t("swap.offered")}
+                          </span>{" "}
+                          <button className="btn ghost" onClick={() => swap("cancel", w.id)}>
+                            {t("swap.cancel")}
+                          </button>
+                        </>
+                      );
+                    }
+                    return Date.parse(s.startAt) > Date.now() ? (
+                      <button className="btn ghost" onClick={() => swap("offer", s.id)}>
+                        {t("swap.offer")}
+                      </button>
+                    ) : null;
+                  })()}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
+
+      <h2>{t("swap.grabs")}</h2>
+      <p className="muted">{t("swap.grabsLead")}</p>
+      {(() => {
+        const grabs = data.swaps.filter(
+          (w) => w.fromStaffId !== staffId && (w.status === "open" || w.toStaffId === staffId),
+        );
+        return grabs.length === 0 ? (
+          <p className="muted">{t("swap.noGrabs")}</p>
+        ) : (
+          <table>
+            <tbody>
+              {grabs.map((w) => (
+                <tr key={w.id}>
+                  <td>{dayLabel(dateIn(w.startAt, tz), lang)}</td>
+                  <td>
+                    {timeIn(w.startAt, tz, lang)} {t("common.to")} {timeIn(w.endAt, tz, lang)}
+                  </td>
+                  <td>
+                    {w.role} · {t("swap.from", { name: w.fromName })}
+                  </td>
+                  <td>
+                    {w.toStaffId === staffId ? (
+                      <span className="tag late">{t("swap.youTook")}</span>
+                    ) : (
+                      <button className="btn" onClick={() => swap("take", w.id)}>
+                        {t("swap.take")}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        );
+      })()}
 
       <h2>{t("me.worked")}</h2>
       {data.sessions.length === 0 ? (

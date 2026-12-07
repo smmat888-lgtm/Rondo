@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createShift, getAvailability, listShifts, listStaff, listTimeOff, weekRange } from "@/lib/repo";
 import { addDays } from "@/lib/time";
+import { activeSwaps } from "@/lib/swaps";
 import { bad, body, currentVenue, needManager, todayIn } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +16,7 @@ export function GET(req: Request) {
     days: range.days,
     shifts: listShifts(db, venue.id, range.fromUtc, range.toUtc),
     timeOff: listTimeOff(db, venue.id, range.start, addDays(range.start, 7)),
+    swaps: activeSwaps(db, venue.id),
     availability: Object.fromEntries(listStaff(db, venue.id).map((s) => [s.id, getAvailability(db, s.id)])),
   });
 }
